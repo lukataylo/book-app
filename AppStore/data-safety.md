@@ -6,12 +6,12 @@ Use these when filling out the Privacy section in App Store Connect.
 
 > **Do you or your third-party partners collect data from this app?**
 
-**No** — for everything BookApp itself handles.
+**No** — for everything Shortleaf itself handles.
 
 The requests to **Anthropic** (made only after you have agreed to them in
 the app's one-time consent prompt) are governed by Anthropic's own data
 policy. App Store Connect treats those as
-third-party collection only if BookApp passes user-identifying data; we
+third-party collection only if Shortleaf passes user-identifying data; we
 don't pass any identifier (no name, email, account, advertising ID). What
 is sent under your own API key is the book / source text you choose to
 transform. The app does not store it, and there is no account. Declare
@@ -39,7 +39,7 @@ device's IP address. Nothing is declared for it.
 
 ## Privacy practices summary (the nutrition-label result)
 
-- **Data Not Collected** by BookApp.
+- **Data Not Collected** by Shortleaf.
 - **Data Not Linked to You**: User content (book/source text, passed to Anthropic when you choose).
 - **Third party**: Anthropic only, under the user's own API key, not stored by the app.
 - No tracking. No account.
@@ -51,7 +51,7 @@ device's IP address. Nothing is declared for it.
 - Books you import (stay local + iCloud private DB).
 - Reading position, highlights, annotations and bookmarks (stay local +
   iCloud private DB).
-- Anthropic API key (Keychain, never transmitted to BookApp).
+- Anthropic API key (Keychain, never transmitted to Shortleaf).
 - Voice / typography / margin preferences (stored with the library in the
   app's local database; synced through the user's iCloud private DB when
   iCloud is available). Only the API key is in the Keychain.

@@ -27,7 +27,7 @@ final class ImportService {
 
         var errorDescription: String? {
             switch self {
-            case .unknownFormat(let ext): return "BookApp can't open .\(ext) files. Import an EPUB or PDF."
+            case .unknownFormat(let ext): return "Shortleaf can't open .\(ext) files. Import an EPUB or PDF."
             case .parserFailed(let e):    return "Couldn't read book: \(e.localizedDescription)"
             case .persistFailed(let e):   return "Couldn't save: \(e.localizedDescription)"
             }

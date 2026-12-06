@@ -2398,53 +2398,6 @@
         }
       }
     },
-    "BookApp couldn't load its data store. Reinstalling the app usually fixes this. If the problem persists, file a bug at github.com/lukataylo/book-app/issues.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BookApp couldn't load its data store. Reinstalling the app usually fixes this. If the problem persists, file a bug at github.com/lukataylo/book-app/issues."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        }
-      }
-    },
     "Bookmark": {
       "extractionState": "manual",
       "localizations": {
@@ -3902,7 +3855,7 @@
         }
       }
     },
-    "Couldn't start BookApp": {
+    "Couldn't start Shortleaf": {
       "extractionState": "manual",
       "localizations": {
         "de": {
@@ -3914,7 +3867,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't start BookApp"
+            "value": "Couldn't start Shortleaf"
           }
         },
         "es": {
@@ -9602,6 +9555,53 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sharpen your\nmind with\ngreat books."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        }
+      }
+    },
+    "Shortleaf couldn't load its data store. Reinstalling the app usually fixes this. If the problem persists, file a bug at github.com/lukataylo/book-app/issues.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "new",
+            "value": ""
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortleaf couldn't load its data store. Reinstalling the app usually fixes this. If the problem persists, file a bug at github.com/lukataylo/book-app/issues."
           }
         },
         "es": {

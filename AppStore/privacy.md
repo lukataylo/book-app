@@ -2,8 +2,8 @@
 
 *Last updated: 2026-12-06*
 
-BookApp is a single-developer app that runs entirely on your device and in
-your iCloud account. There is no BookApp server.
+Shortleaf is a single-developer app that runs entirely on your device and in
+your iCloud account. There is no Shortleaf server.
 
 ## What we don't collect
 
@@ -53,11 +53,11 @@ uses the cloud.
 
 These requests are made under **your own Anthropic API key** and
 are processed by Anthropic per their published data-handling policy:
-<https://www.anthropic.com/privacy>. **BookApp does not store this data and
+<https://www.anthropic.com/privacy>. **Shortleaf does not store this data and
 never receives a copy** — the request goes directly from your device to
 Anthropic.
 
-You can use BookApp without sending anything to Anthropic — no cloud
+You can use Shortleaf without sending anything to Anthropic — no cloud
 request is made without an API key and your one-time consent, and the
 on-device features
 (reader, TTS, speed reading and on-device transformations on Apple
@@ -67,7 +67,7 @@ tracking** of any kind.
 ## Audiobook playback (TTS)
 
 Text-to-speech uses Apple's `AVSpeechSynthesizer`. Voices run on-device.
-Premium voices are downloaded directly from Apple, not BookApp. No audio
+Premium voices are downloaded directly from Apple, not Shortleaf. No audio
 data leaves your device.
 
 **Optional neural voice.** In the Listen sheet you can choose to download
@@ -77,17 +77,17 @@ when you tap the download button. The model files are fetched from
 **Hugging Face** (`huggingface.co`, repository
 `aufklarer/Kokoro-82M-CoreML`, including Hugging Face's download CDN), which — like any download host —
 necessarily sees your device's IP address and standard request metadata
-for that download; see <https://huggingface.co/privacy>. BookApp sends no
+for that download; see <https://huggingface.co/privacy>. Shortleaf sends no
 book text, audio, account or identifier with the request. The files are
 stored in the app's Application Support folder on your device and are
 excluded from device backups. After the download the voice runs fully
 offline: the text being read and the audio produced never leave your
 device. You can delete the download at any time from the Listen sheet,
-and without it BookApp simply uses the system voices described above.
+and without it Shortleaf simply uses the system voices described above.
 
 ## Children
 
-BookApp is rated 4+. We do not knowingly collect any data from anyone of
+Shortleaf is rated 4+. We do not knowingly collect any data from anyone of
 any age, because we do not collect data.
 
 ## Contact

@@ -1,4 +1,4 @@
-# App Store listing — BookApp
+# App Store listing — Shortleaf
 
 > All copy ready to paste into App Store Connect. 30/170/4000/100 character
 > limits called out next to each field. Keywords are deliberately conservative
@@ -9,7 +9,7 @@
 
 ## Name (30 chars)
 
-`BookApp — Read, Listen, Adapt`
+`Shortleaf: Big Ideas in Books`
 
 (29 chars)
 
@@ -28,7 +28,7 @@
 ## Description (4000 chars)
 
 ```
-BookApp turns every book on your shelf into a tool that bends around your time.
+Shortleaf turns every book on your shelf into a tool that bends around your time.
 
 Start with the big ideas
 80 original 15-minute summaries of major non-fiction, written as idea-level companions with full attribution. Import your own EPUB and PDF books alongside them. Highlight and bookmark as you read, and pick up exactly where you left off.
@@ -52,12 +52,12 @@ Built around great typography
 New York for titles, San Francisco for chrome, your choice of font and theme for the page itself. Sepia, light, dark and true black. Margins, line spacing, paragraph gaps — all tunable.
 
 Privacy
-The cloud AI is accessed with your own Anthropic API key, which lives in your Keychain. Nothing is sent to Anthropic until you agree to it in a one-time prompt; after that, cloud requests send the text they need to the Anthropic API for that request only. Local transformations stay on your device. Nothing is uploaded to BookApp.
+The cloud AI is accessed with your own Anthropic API key, which lives in your Keychain. Nothing is sent to Anthropic until you agree to it in a one-time prompt; after that, cloud requests send the text they need to the Anthropic API for that request only. Local transformations stay on your device. Nothing is uploaded to Shortleaf.
 
 Supported formats
 EPUB and PDF.
 
-BookApp is free. No subscription, no in-app purchases, no ads, no telemetry. Cloud transformations are optional and use your own Anthropic API key, billed directly by Anthropic.
+Shortleaf is free. No subscription, no in-app purchases, no ads, no telemetry. Cloud transformations are optional and use your own Anthropic API key, billed directly by Anthropic.
 ```
 
 (~2,600 chars — well under limit)
@@ -142,7 +142,7 @@ None. The app is free with no in-app purchases.
 
 ```
 SUMMARY
-BookApp is a free personal reading tool. There is no backend and we host
+Shortleaf is a free personal reading tool. There is no backend and we host
 nothing. Most features run entirely on-device; advanced book
 transformations can optionally run in the cloud via the user's own
 Anthropic API key.
@@ -209,7 +209,7 @@ is no account to create, there is no account to delete, so the
 account-deletion requirement does not apply.
 
 DIFFERENTIATION (Guideline 4.3(b))
-BookApp is not a generic summary catalogue. It is a full reading
+Shortleaf is not a generic summary catalogue. It is a full reading
 environment with capabilities not offered by apps such as Blinkist or
 Headway:
   - Import and read the user's own EPUB and PDF files.

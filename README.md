@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="BookApp/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png" width="120" alt="BookApp" />
+<img src="BookApp/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png" width="120" alt="Shortleaf" />
 
-# BookApp
+# Shortleaf
 
 **Books that bend to your time.**
 
@@ -21,7 +21,7 @@ Listen on-device. Speed-read at 1,000 wpm. Re-style any book to read like anothe
 
 ## What it does
 
-Most reading apps assume you have time for the whole book. BookApp doesn't.
+Most reading apps assume you have time for the whole book. Shortleaf doesn't.
 
 A summary-first catalog of original "The Big Ideas in …" editions of major
 non-fiction (~15 min each, clean-room prose with attribution), alongside

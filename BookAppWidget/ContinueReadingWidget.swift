@@ -10,7 +10,7 @@ struct ContinueReadingWidget: Widget {
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Continue reading")
-        .description("Pick up where you left off in BookApp.")
+        .description("Pick up where you left off in Shortleaf.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -59,7 +59,7 @@ struct ContinueReadingWidgetView: View {
             Image(systemName: "books.vertical")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("Open BookApp to start reading")
+            Text("Open Shortleaf to start reading")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
