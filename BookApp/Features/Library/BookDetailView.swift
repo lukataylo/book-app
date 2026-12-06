@@ -18,29 +18,39 @@ struct BookDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     private enum Destination: Hashable {
-        case reader(UUID)         // variant id
-        case transform(UUID)      // source variant id
+        case reader(UUID, ReaderMode)   // variant id, mode to open in
+        case transform(UUID)            // source variant id
     }
     @State private var route: Destination?
     @State private var originalProgress: Double = 0
+    /// Which length the main button opens: the full summary or the quick take.
+    @State private var readsQuickTake = false
+
+    private var tint: Color { CoverArt.tint(for: book.categoryTags) }
+
+    /// "The Big Ideas in Deep Work" → "Deep Work". Imported books keep
+    /// their own title.
+    static func shortTitle(_ book: Book) -> String {
+        let prefix = "The Big Ideas in "
+        guard book.isSummaryEdition, book.title.hasPrefix(prefix) else { return book.title }
+        return String(book.title.dropFirst(prefix.count))
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 hero
-                if !categoryRow.isEmpty {
-                    categoriesRow
-                }
-                continueButton
-                variantsSection
-                actionsSection
+                titleBlock
+                actionRow
+                if quickTake != nil { lengthPicker }
+                statTiles
+                remixSection
                 if book.isSummaryEdition, !book.sourceAttribution.isEmpty {
                     attributionFooter
                 }
-                Spacer(minLength: Theme.Spacing.xxl)
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.top, Theme.Spacing.m)
+            .padding(.bottom, Theme.Spacing.xxl)
         }
         .background(Theme.Palette.appBackground.ignoresSafeArea())
         .navigationTitle("")
@@ -48,17 +58,14 @@ struct BookDetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(item: $route) { dest in
             switch dest {
-            case .reader(let id):
+            case .reader(let id, let mode):
                 if let v = (book.variants ?? []).first(where: { $0.id == id }) {
-                    // PDFs render through PDFKit when the user opens the
-                    // original variant — preserves layout, embedded
-                    // images, equations, page geometry. AI-transformed
-                    // variants of a PDF stay in the text reader because
-                    // they're plain text by construction.
+                    // PDFs open in PDFKit for the original (layout, images,
+                    // page geometry); remixes of a PDF are plain text.
                     if book.format == .pdf, v.kind == .original {
                         PDFReaderView(book: book, variant: v)
                     } else {
-                        ReaderView(book: book, variant: v)
+                        ReaderView(book: book, variant: v, initialMode: mode)
                     }
                 }
             case .transform(let id):
@@ -68,9 +75,6 @@ struct BookDetailView: View {
             }
         }
         .task {
-            // Read progress once when the screen appears — was running on
-            // every render via the body's computed-property call, hitting
-            // SwiftData each frame.
             if let original = book.originalVariant {
                 originalProgress = currentProgress(for: original)
             }
@@ -80,148 +84,239 @@ struct BookDetailView: View {
     // MARK: - Hero
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                cover
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(book.title)
-                        .font(.system(.title2, design: .serif, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                        .lineLimit(4)
-                    Text(book.author)
-                        .font(.system(.subheadline))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                    if book.totalPagesEstimate > 0 {
-                        Text("\(book.totalPagesEstimate) pages · \(formatWords(book.totalWordsEstimate))")
-                            .font(.system(.caption, weight: .medium))
-                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.8))
-                            .padding(.top, 4)
-                    }
-                    if book.isSummaryEdition {
-                        // Surface the independence/non-affiliation up front, next
-                        // to the title + author (not just in the closing footer).
-                        Label("Independent summary · not affiliated with the author or publisher", systemImage: "info.circle")
-                            .font(.system(.caption2, weight: .medium))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                            .padding(.top, 6)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var cover: some View {
-        // Unified cover (same resolution + off-thread cache as the shelf),
-        // framed at a true 2:3 so designed covers fill without cropping.
         BookCoverView(book: book)
-            .frame(width: 110, height: 165)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
-            .shadow(color: Theme.Palette.bookShadow, radius: 8, x: 0, y: 5)
+            .frame(width: 176, height: 264)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: .black.opacity(0.28), radius: 22, x: 0, y: 16)
+            .frame(maxWidth: .infinity)
+            .padding(.top, Theme.Spacing.s)
+            .padding(.bottom, Theme.Spacing.m)
+            .background {
+                // A soft wash of the shelf colour behind the cover.
+                Circle()
+                    .fill(tint.opacity(0.28))
+                    .frame(width: 300, height: 300)
+                    .blur(radius: 70)
+            }
     }
 
-    private var categoryRow: [String] { book.categoryTags + book.detectedThemes.prefix(3) }
-
-    private var categoriesRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(categoryRow, id: \.self) { tag in
-                    Text(tag)
-                        .font(.system(.caption2, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule().stroke(Theme.Palette.divider, lineWidth: 0.5)
-                        )
-                        .foregroundStyle(Theme.Palette.textSecondary)
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Self.shortTitle(book))
+                    .font(.system(.largeTitle, design: .serif, weight: .bold))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(book.isSummaryEdition
+                     ? "The big ideas in the book by \(book.author)"
+                     : book.author)
+                    .font(.system(.body))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(chips, id: \.self) { chip in
+                        Text(chip).eyebrow()
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(Theme.Palette.divider, lineWidth: 1)
+                            )
+                    }
                 }
+            }
+            if book.isSummaryEdition {
+                Label("Independent summary · not affiliated with the author or publisher", systemImage: "info.circle")
+                    .font(.system(.caption2, weight: .medium))
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
     }
 
-    // MARK: - Continue
+    private var chips: [String] {
+        var out: [String] = []
+        if book.isSummaryEdition, book.readMinutesEstimate > 0 {
+            out.append("\(book.readMinutesEstimate) min")
+        } else if book.totalPagesEstimate > 0 {
+            out.append("\(book.totalPagesEstimate) pages")
+        }
+        out.append(contentsOf: book.categoryTags.prefix(2))
+        out.append(contentsOf: book.detectedThemes.prefix(2))
+        return out
+    }
 
-    @ViewBuilder
-    private var continueButton: some View {
-        if let original = book.originalVariant {
-            let progress = originalProgress
+    // MARK: - Read / listen
+
+    private var quickTake: BookVariant? {
+        (book.variants ?? []).first { $0.label == SummaryPackLoader.quickTakeLabel }
+    }
+
+    /// The variant the main button opens.
+    private var primaryVariant: BookVariant? {
+        readsQuickTake ? (quickTake ?? book.originalVariant) : book.originalVariant
+    }
+
+    private var minutesLeft: Int {
+        Int((Double(book.readMinutesEstimate) * (1 - originalProgress)).rounded(.up))
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: Theme.Spacing.s) {
             Button {
-                route = .reader(original.id)
+                if let v = primaryVariant { route = .reader(v.id, .read) }
             } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(progress > 0 ? "Continue reading" : "Start reading")
-                            .font(.system(.callout, weight: .semibold))
-                        if progress > 0 {
-                            Text("\(Int(progress * 100))% complete")
-                                .font(.system(.caption))
-                                .foregroundStyle(Theme.Palette.appBackground.opacity(0.7))
-                        }
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(.caption, weight: .semibold))
-                        .opacity(0.6)
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill").font(.system(.footnote, weight: .bold))
+                    Text(primaryLabel).font(.system(.headline, weight: .bold))
                 }
-                // Inverted ink — accent flips with the color scheme, so the
-                // button stays visible on the pure-black dark background.
                 .foregroundStyle(Theme.Palette.appBackground)
-                .padding(.horizontal, Theme.Spacing.m)
-                .padding(.vertical, 14)
-                .background(Theme.Palette.accent)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             .buttonStyle(.plain)
+
+            if book.format != .pdf {
+                Button {
+                    if let v = primaryVariant { route = .reader(v.id, .listen) }
+                } label: {
+                    Image(systemName: "headphones")
+                        .font(.system(.title3, weight: .semibold))
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                        .frame(width: 56, height: 56)
+                        .tintedGlass(tint, cornerRadius: 18)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Listen")
+            }
         }
     }
 
-    // MARK: - Variants
+    private var primaryLabel: String {
+        if readsQuickTake { return "Start reading · 3 min" }
+        if originalProgress > 0.005 {
+            return minutesLeft > 0 && book.isSummaryEdition
+                ? "Continue reading · \(minutesLeft) min left"
+                : "Continue reading · \(Int(originalProgress * 100))%"
+        }
+        return book.isSummaryEdition && book.readMinutesEstimate > 0
+            ? "Start reading · \(book.readMinutesEstimate) min"
+            : "Start reading"
+    }
 
-    private var variantsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Variants")
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-            VStack(spacing: 0) {
-                ForEach(allVariants, id: \.id) { variant in
-                    Button { route = .reader(variant.id) } label: {
-                        variantRow(variant)
-                    }
-                    .buttonStyle(.plain)
-                    if variant.id != allVariants.last?.id {
-                        Divider().background(Theme.Palette.divider)
-                    }
+    private var lengthPicker: some View {
+        Picker("Length", selection: $readsQuickTake) {
+            Text("Quick take · 3 min").tag(true)
+            Text("Full summary · \(book.readMinutesEstimate) min").tag(false)
+        }
+        .pickerStyle(.segmented)
+    }
+
+    // MARK: - Three ways through the book
+
+    private var statTiles: some View {
+        let words = max(book.totalWordsEstimate, book.readMinutesEstimate * 230)
+        let listenMinutes = max(1, Int((Double(words) / 160).rounded()))
+        let speedMinutes = max(1, Int((Double(words) / 350).rounded()))
+        return HStack(spacing: Theme.Spacing.s) {
+            statTile("Read", value: "\(Int(originalProgress * 100))%",
+                     note: originalProgress > 0.005 && book.isSummaryEdition ? "\(minutesLeft) min left" : "Not started",
+                     progress: originalProgress, mode: .read)
+            if book.format != .pdf {
+                statTile("Listen", value: "\(listenMinutes) min", note: "Narrated aloud", progress: nil, mode: .listen)
+                statTile("Speed", value: "\(speedMinutes) min", note: "At 350 wpm", progress: nil, mode: .speed)
+            }
+        }
+    }
+
+    private func statTile(_ label: String, value: String, note: String, progress: Double?, mode: ReaderMode) -> some View {
+        Button {
+            if let v = primaryVariant { route = .reader(v.id, mode) }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).eyebrow()
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Text(value)
+                    .font(.system(.title3, weight: .bold))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(note)
+                    .font(.system(.caption))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let progress {
+                    ProgressView(value: min(1, max(0, progress)))
+                        .tint(Theme.Palette.textPrimary)
+                        .padding(.top, 2)
                 }
             }
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+            .padding(Theme.Spacing.s + 2)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the book in \(label) mode")
+    }
+
+    // MARK: - Remixes
+
+    private var remixes: [BookVariant] {
+        (book.variants ?? [])
+            .filter(RemixesView.isRemix)
+            .sorted { $0.generatedAt > $1.generatedAt }
+    }
+
+    private var remixSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Remixes").eyebrow()
+                .foregroundStyle(Theme.Palette.textSecondary)
+            VStack(spacing: 0) {
+                ForEach(remixes, id: \.id) { variant in
+                    Button { route = .reader(variant.id, .read) } label: {
+                        row(title: variant.label.isEmpty ? variant.kind.displayName : variant.label,
+                            subtitle: metadataLine(for: variant))
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, Theme.Spacing.m)
+                }
+                Button {
+                    if let original = book.originalVariant { route = .transform(original.id) }
+                } label: {
+                    row(title: "Remix this book",
+                        subtitle: "Shorter, longer, another voice, or leave themes out",
+                        systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.plain)
+            }
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
-    private var allVariants: [BookVariant] {
-        let originals = (book.variants ?? []).filter { $0.kind == .original }
-        let generated = (book.variants ?? []).filter { $0.kind != .original }
-            .sorted { $0.generatedAt > $1.generatedAt }
-        return originals + generated
-    }
-
-    // Books-style rows: text + chevron only — no leading glyph parade.
-    private func variantRow(_ v: BookVariant) -> some View {
+    private func row(title: String, subtitle: String, systemImage: String? = nil) -> some View {
         HStack(spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(v.label.isEmpty ? v.kind.displayName : v.label)
-                    .font(.system(.subheadline, weight: .medium))
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(.body, weight: .semibold))
                     .foregroundStyle(Theme.Palette.textPrimary)
-                if v.kind != .original {
-                    Text(metadataLine(for: v))
-                        .font(.system(.caption2))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
+                    .frame(width: 28)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.body, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                Text(subtitle)
+                    .font(.system(.footnote))
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textSecondary.opacity(0.5))
+                .font(.system(.caption, weight: .bold))
+                .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, 14)
@@ -232,50 +327,10 @@ struct BookDetailView: View {
         var parts: [String] = []
         if v.targetPages > 0 { parts.append("\(v.targetPages) pages") }
         if !v.modelUsed.isEmpty {
-            let pretty = LLMModel(rawValue: v.modelUsed)?.displayName ?? v.modelUsed
-            parts.append(pretty)
+            parts.append(LLMModel(rawValue: v.modelUsed)?.displayName ?? v.modelUsed)
         }
-        if v.costUSD > 0 { parts.append(String(format: "$%.2f", v.costUSD)) }
-        if parts.isEmpty {
-            parts.append(v.generatedAt.formatted(.relative(presentation: .named)))
-        }
+        parts.append(v.generatedAt.formatted(.relative(presentation: .named)))
         return parts.joined(separator: " · ")
-    }
-
-    // MARK: - Actions
-
-    private var actionsSection: some View {
-        VStack(spacing: 0) {
-            Button {
-                if let original = book.originalVariant { route = .transform(original.id) }
-            } label: {
-                actionRow(title: "Restyle",
-                          subtitle: "Shorter, longer, another voice, or leave themes out")
-            }
-            .buttonStyle(.plain)
-        }
-        .background(Theme.Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
-    }
-
-    private func actionRow(title: String, subtitle: String) -> some View {
-        HStack(spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.subheadline, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text(subtitle)
-                    .font(.system(.caption2))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textSecondary.opacity(0.5))
-        }
-        .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
     }
 
     // MARK: - Attribution (summary editions)

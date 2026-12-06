@@ -101,7 +101,7 @@ struct TransformationStudioView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.Palette.appBackground.ignoresSafeArea())
-        .navigationTitle("Transform")
+        .navigationTitle("Remix")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {

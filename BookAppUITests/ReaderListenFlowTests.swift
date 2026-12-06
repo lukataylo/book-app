@@ -25,15 +25,12 @@ final class ReaderListenFlowTests: XCTestCase {
         app.launchArguments += ["-uitesting"]
         app.launch()
 
-        // Shelf carousels can hold matched cards far off-screen, where
-        // even querying hittability throws ("activation point invalid").
-        // Deterministic route instead: type into the Library's search
-        // field and tap the full-width result card it surfaces. The
-        // catalog seeds asynchronously on first launch, so the result
-        // gets a generous window to appear once its pack inserts.
-        let searchField = app.textFields.firstMatch
-        XCTAssert(searchField.waitForExistence(timeout: 15),
-                  "Library search field didn't render")
+        // Search has its own tab; results are full-width cards.
+        let searchTab = app.tabBars.buttons["Search"]
+        XCTAssert(searchTab.waitForExistence(timeout: 15), "Search tab didn't render")
+        searchTab.tap()
+        let searchField = app.searchFields.firstMatch
+        XCTAssert(searchField.waitForExistence(timeout: 10), "Search field didn't render")
         searchField.tap()
         searchField.typeText("Atomic Habits")
 

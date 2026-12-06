@@ -25,9 +25,9 @@ enum Theme {
     enum Palette {
         // Editorial black-and-white — refined, high-contrast, no warmth.
         // Inspired by Things 3, Linear, the iOS Books reader's true-black mode.
-        static let appBackground = Color(light: "FFFFFF", dark: "000000")
+        static let appBackground = Color(light: "F4F3F0", dark: "000000")
         // Lifted surface for cards / sheets.
-        static let surface       = Color(light: "F5F5F4", dark: "111111")
+        static let surface       = Color(light: "FFFFFF", dark: "1C1C1E")
         // Primary text: pure ink.
         static let textPrimary   = Color(light: "0A0A0A", dark: "FAFAFA")
         // Secondary text: 60% ink, still WCAG-AA against the surface.

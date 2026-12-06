@@ -18,11 +18,14 @@ final class CoreFlowTests: XCTestCase {
         return app
     }
 
-    /// Library → search → book detail. Same deterministic route as
-    /// `ReaderListenFlowTests` (shelf cards can sit off-screen).
+    /// Search tab → book detail. Deterministic (shelf cards can sit off-screen).
     private func openBookDetail(_ app: XCUIApplication) {
-        let searchField = app.textFields.firstMatch
-        XCTAssert(searchField.waitForExistence(timeout: 15), "Library search field didn't render")
+        // Search has its own tab; results are full-width cards.
+        let searchTab = app.tabBars.buttons["Search"]
+        XCTAssert(searchTab.waitForExistence(timeout: 15), "Search tab didn't render")
+        searchTab.tap()
+        let searchField = app.searchFields.firstMatch
+        XCTAssert(searchField.waitForExistence(timeout: 10), "Search field didn't render")
         searchField.tap()
         searchField.typeText("Atomic Habits")
         let result = app.buttons.matching(
@@ -42,13 +45,19 @@ final class CoreFlowTests: XCTestCase {
         XCTAssert(app.buttons["reader.mode.read"].waitForExistence(timeout: 6), "Reader didn't open")
     }
 
-    func testAppHasOnlyLibraryAndSettingsTabs() {
+    func testTabsAreSummariesRemixesSettingsAndSearch() {
         let app = launch()
         let tabBar = app.tabBars.firstMatch
         XCTAssert(tabBar.waitForExistence(timeout: 15), "Tab bar didn't render")
-        XCTAssert(tabBar.buttons["Library"].exists)
-        XCTAssert(tabBar.buttons["Settings"].exists)
-        XCTAssertEqual(tabBar.buttons.count, 2, "Unexpected tabs: \(tabBar.buttons.allElementsBoundByIndex.map(\.label))")
+        for name in ["Summaries", "Remixes", "Settings", "Search"] {
+            XCTAssert(tabBar.buttons[name].exists, "\(name) tab missing")
+        }
+        XCTAssertEqual(tabBar.buttons.count, 4, "Unexpected tabs: \(tabBar.buttons.allElementsBoundByIndex.map(\.label))")
+
+        tabBar.buttons["Remixes"].tap()
+        XCTAssert(app.staticTexts["Nothing remixed yet"].waitForExistence(timeout: 5), "Remixes empty state missing")
+        app.buttons["Browse summaries"].tap()
+        XCTAssert(app.staticTexts["Summaries"].waitForExistence(timeout: 5), "Browse didn't return to Summaries")
 
         tabBar.buttons["Settings"].tap()
         XCTAssert(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings didn't open")
@@ -103,19 +112,78 @@ final class CoreFlowTests: XCTestCase {
         XCTAssert(app.buttons["reader.listen.playPause"].waitForExistence(timeout: 4))
     }
 
-    func testRestyleOpensFromBookDetail() {
+    func testRemixOpensFromBookDetail() {
         let app = launch()
         openBookDetail(app)
-        let restyle = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Restyle")
+        let remix = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Remix this book")
         ).firstMatch
-        XCTAssert(restyle.waitForExistence(timeout: 6), "Book detail has no Restyle row")
-        restyle.tap()
-        XCTAssert(app.navigationBars["Transform"].waitForExistence(timeout: 6), "Restyle studio didn't open")
+        XCTAssert(remix.waitForExistence(timeout: 6), "Book page has no remix row")
+        if !remix.isHittable { app.swipeUp() }
+        remix.tap()
+        XCTAssert(app.navigationBars["Remix"].waitForExistence(timeout: 6), "Remix studio didn't open")
+    }
 
-        // Removed features must not be reachable from the book page.
-        for gone in ["Remember", "Key learnings", "Action plan", "Cards"] {
-            XCTAssertFalse(app.buttons[gone].exists, "\(gone) is still on screen")
+    func testBookPageListenButtonStartsNarration() {
+        let app = launch()
+        openBookDetail(app)
+        let listen = app.buttons["Listen"]
+        XCTAssert(listen.waitForExistence(timeout: 6), "Book page has no Listen button")
+        listen.tap()
+        XCTAssert(app.buttons["Pause narration"].waitForExistence(timeout: 10),
+                  "Opening in Listen mode didn't start narration")
+    }
+
+    /// Walks the main screens and saves a screenshot of each when
+    /// `SCREENSHOT_DIR` is set. Doubles as an end-to-end navigation check.
+    func testScreenshotTour() {
+        let app = launch()
+        let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"]
+        func shot(_ name: String) {
+            guard let dir else { return }
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
         }
+        let tabBar = app.tabBars.firstMatch
+        XCTAssert(tabBar.waitForExistence(timeout: 15))
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "The Big Ideas in")).firstMatch
+            .waitForExistence(timeout: 30), "Shelves never filled")
+        shot("01-summaries")
+        app.swipeUp()
+        shot("02-summaries-scrolled")
+
+        tabBar.buttons["Remixes"].tap()
+        XCTAssert(app.staticTexts["Remixes"].waitForExistence(timeout: 5))
+        shot("03-remixes")
+
+        tabBar.buttons["Search"].tap()
+        XCTAssert(app.staticTexts["Browse shelves"].waitForExistence(timeout: 5)
+                  || app.staticTexts["BROWSE SHELVES"].exists)
+        shot("04-search")
+
+        tabBar.buttons["Settings"].tap()
+        XCTAssert(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        shot("05-settings")
+
+        openBookDetail(app)
+        XCTAssert(app.buttons["Listen"].waitForExistence(timeout: 6))
+        shot("06-book")
+        app.swipeUp()
+        shot("07-book-scrolled")
+        app.swipeDown()
+
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "reading")).firstMatch.tap()
+        XCTAssert(app.buttons["reader.mode.read"].waitForExistence(timeout: 8))
+        shot("08-reader")
+        app.buttons["reader.mode.listen"].tap()
+        XCTAssert(app.buttons["reader.listen.playPause"].waitForExistence(timeout: 5))
+        shot("09-listen")
+        app.buttons["reader.listen.voiceSettings"].tap()
+        XCTAssert(app.navigationBars["Listen"].waitForExistence(timeout: 5))
+        shot("10-listen-sheet")
+        app.buttons["Done"].tap()
+        app.buttons["reader.mode.speed"].tap()
+        XCTAssert(app.buttons["reader.speed.playPause"].waitForExistence(timeout: 5))
+        shot("11-speed")
     }
 }

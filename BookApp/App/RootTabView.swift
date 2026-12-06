@@ -5,24 +5,24 @@ struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var selection: Tab = .library
 
-    enum Tab: Hashable { case library, settings }
+    enum Tab: Hashable { case library, remixes, settings, search }
 
     var body: some View {
         TabView(selection: $selection) {
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "book.fill") }
-                .tag(Tab.library)
-
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                .tag(Tab.settings)
+            SwiftUI.Tab("Summaries", systemImage: "books.vertical.fill", value: Tab.library) {
+                LibraryView()
+            }
+            SwiftUI.Tab("Remixes", systemImage: "wand.and.stars", value: Tab.remixes) {
+                RemixesView(onBrowse: { selection = .library })
+            }
+            SwiftUI.Tab("Settings", systemImage: "gearshape.fill", value: Tab.settings) {
+                SettingsView()
+            }
+            // The search role gives search its own button beside the bar.
+            SwiftUI.Tab(value: Tab.search, role: .search) {
+                SearchView()
+            }
         }
-        // `.sidebarAdaptable` (iOS 18+) keeps the iPhone tab-bar look but
-        // promotes the same tabs to a NavigationSplitView sidebar on
-        // iPad. Native, free, and the destination views render in the
-        // detail column with full screen width — no custom split-view
-        // refactor required.
-        .tabViewStyle(.sidebarAdaptable)
         .task {
             // Summary catalog ("The Big Ideas in …") — per-slug idempotent,
             // so packs added in an update are seeded on next launch.

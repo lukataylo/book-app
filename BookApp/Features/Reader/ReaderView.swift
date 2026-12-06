@@ -51,9 +51,14 @@ struct ReaderView: View {
     @State private var speedSettings = SpeedReaderSettings()
     @StateObject private var stats = ReadingStats.shared
 
-    init(book: Book, variant: BookVariant? = nil) {
+    /// Mode to switch to once the book has loaded (e.g. Listen from the
+    /// book page's headphones button).
+    let initialMode: ReaderMode
+
+    init(book: Book, variant: BookVariant? = nil, initialMode: ReaderMode = .read) {
         self.book = book
         self.variant = variant
+        self.initialMode = initialMode
     }
 
     var body: some View {
@@ -711,6 +716,11 @@ struct ReaderView: View {
                     .padding(.horizontal, 18)
                     .onChange(of: mode) { _, newMode in
                         applyModeChange(to: newMode, viewModel: viewModel)
+                    }
+                    .task {
+                        // The bar only exists once the book is loaded, so
+                        // this is the first safe moment to honour it.
+                        if mode == .read, initialMode != .read { mode = initialMode }
                     }
 
                 // Speed and Listen modes need their own full-width row of

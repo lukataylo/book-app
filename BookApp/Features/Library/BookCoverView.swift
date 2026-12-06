@@ -3,6 +3,7 @@ import SwiftUI
 /// The single source of truth for rendering a book's cover, so the shelf, the
 /// search grid, and the detail screen can never drift apart or re-decode
 /// differently. Resolution order:
+///   0. summary editions: the generated poster cover (`PosterCoverView`),
 ///   1. designed vector cover (`Covers.xcassets`, authored 2:3 → fills the
 ///      2:3 frame with no crop),
 ///   2. disk-backed raster via `CachedCoverImage` (off-thread decode + cache),
@@ -21,6 +22,15 @@ struct BookCoverView: View {
 
     @ViewBuilder
     private var cover: some View {
+        if book.isSummaryEdition {
+            PosterCoverView(book: book)
+        } else {
+            importedCover
+        }
+    }
+
+    @ViewBuilder
+    private var importedCover: some View {
         #if canImport(UIKit)
         if let asset = CoverArt.designedAssetName(for: book) {
             Image(asset)

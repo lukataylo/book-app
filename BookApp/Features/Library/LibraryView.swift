@@ -1,89 +1,62 @@
 import SwiftUI
 import SwiftData
 
-/// Library home — matches the first screenshot. Greeting header, search,
-/// "Top selections" carousel, then one shelf per category (auto-tagged
-/// during import by the local LLM). Empty state offers an import button.
+/// Summaries — the home tab. A continue card, then one coloured glass
+/// shelf per category. Search lives in its own tab.
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Book.lastOpenedAt, order: .reverse) private var books: [Book]
     @Query(sort: \ReadingProgress.updatedAt, order: .reverse) private var allProgress: [ReadingProgress]
 
-    @State private var searchText = ""
     @State private var presentingPicker = false
     @State private var selectedBook: Book?
     @State private var resumeBook: Book?
+    @State private var openCategory: String?
     @State private var importErrorMessage: String?
     @State private var deleteCandidate: Book?
     @State private var editingBook: Book?
 
-    @FocusState private var searchFocused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Shelf name for books the user imported themselves.
+    static let importsShelf = "Your books"
 
     var body: some View {
-        // Compute the derived collections ONCE per body evaluation rather
-        // than recomputing inside every subview that consumes them. SwiftUI
-        // re-runs `body` on any observed state change, so without this the
-        // shelves and the continue-reading card walked the progress array
-        // three times per render.
+        // Derived collections are computed once per body pass.
         let progress = Self.buildProgressMap(allProgress)
         let groups = Self.buildCategoryGroups(books)
         let resume = Self.firstResumeCandidate(allProgress)
-        let query = searchText.trimmingCharacters(in: .whitespaces)
 
         NavigationStack {
             ScrollView {
-                // Books-style section rhythm: more air between sections
-                // (xl) than inside them.
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    header
-                    searchBar
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    ScreenHeader(eyebrow: Self.countLine(books: books, shelves: groups.count), title: "Summaries")
                     if books.isEmpty {
                         emptyState
-                    } else if !query.isEmpty {
-                        searchResults(for: query)
                     } else {
                         if let resume {
                             continueCard(book: resume.book, percent: resume.percent)
-                                .padding(.horizontal, Theme.Spacing.l)
+                                .padding(.horizontal, Theme.Spacing.m)
                         }
-                        recentShelf(progress: progress)
                         ForEach(groups, id: \.0) { (category, list) in
-                            ShelfView(
+                            GlassShelf(
                                 title: category,
                                 books: list,
+                                tint: Self.tint(for: category),
                                 progressMap: progress,
-                                onSelect: { book in selectedBook = book },
-                                onLongPress: { book, action in
-                                    handleCardAction(book: book, action: action)
-                                }
+                                onSelect: { selectedBook = $0 },
+                                onLongPress: { book, action in handleCardAction(book: book, action: action) },
+                                onSeeAll: { openCategory = category }
                             )
                         }
                     }
-                    Spacer(minLength: Theme.Spacing.xxl)
                 }
-                .padding(.top, Theme.Spacing.m)
+                .padding(.top, Theme.Spacing.xs)
+                .padding(.bottom, Theme.Spacing.xxl)
             }
-            .scrollDismissesKeyboard(.immediately)
-            // Tap on the empty area below content closes the keyboard without
-            // blocking scroll gestures (background hit-test, not a tap on
-            // content rows).
-            .background(
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { searchFocused = false }
-            )
             .background(Theme.Palette.appBackground.ignoresSafeArea())
             .toolbar {
-                // One search affordance only (the inline field below the
-                // hero); the toolbar keeps just the import action.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        presentingPicker = true
-                    } label: {
+                    Button { presentingPicker = true } label: {
                         Image(systemName: "plus")
-                            .font(.system(.title2, weight: .medium))
-                            .foregroundStyle(Theme.Palette.accent)
                     }
                     .accessibilityLabel("Import a book")
                 }
@@ -96,9 +69,17 @@ struct LibraryView: View {
             .navigationDestination(item: $selectedBook) { book in
                 BookDetailView(book: book)
             }
-            // Books-style one-tap resume: the continue card opens the
-            // reader directly instead of detouring through the detail
-            // screen. PDFs keep their PDFKit reader.
+            .navigationDestination(for: Book.self) { book in
+                BookDetailView(book: book)
+            }
+            .navigationDestination(item: $openCategory) { category in
+                CategoryShelfView(
+                    title: category,
+                    books: groups.first(where: { $0.0 == category })?.1 ?? [],
+                    progressMap: progress
+                )
+            }
+            // One-tap resume: the continue card opens the reader directly.
             .navigationDestination(item: $resumeBook) { book in
                 if let original = book.originalVariant {
                     if book.format == .pdf {
@@ -135,7 +116,7 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - Progress + continue-reading
+    // MARK: - Derived data
 
     private struct ContinueCandidate {
         let book: Book
@@ -152,13 +133,35 @@ struct LibraryView: View {
         return map
     }
 
-    private static func buildCategoryGroups(_ books: [Book]) -> [(String, [Book])] {
+    /// Imports first (their own shelf), then categories, biggest first.
+    /// Books within a shelf are in title order so shelves don't reshuffle
+    /// every time one is opened.
+    static func buildCategoryGroups(_ books: [Book]) -> [(String, [Book])] {
         var buckets: [String: [Book]] = [:]
         for book in books {
-            let cat = book.categoryTags.first ?? "Uncategorized"
-            buckets[cat, default: []].append(book)
+            let shelf = book.isSummaryEdition ? (book.categoryTags.first ?? "More ideas") : importsShelf
+            buckets[shelf, default: []].append(book)
         }
-        return buckets.sorted { $0.key < $1.key }
+        return buckets
+            .map { ($0.key, $0.value.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }) }
+            .sorted { a, b in
+                if (a.0 == importsShelf) != (b.0 == importsShelf) { return a.0 == importsShelf }
+                if a.1.count != b.1.count { return a.1.count > b.1.count }
+                return a.0 < b.0
+            }
+    }
+
+    static func tint(for category: String) -> Color {
+        category == importsShelf ? Color(hex: "64748B") : CoverArt.tint(for: [category])
+    }
+
+    static func countLine(books: [Book], shelves: Int) -> String {
+        let summaries = books.filter(\.isSummaryEdition).count
+        let imports = books.count - summaries
+        var parts = ["\(summaries) summaries"]
+        if imports > 0 { parts.append("\(imports) of your own") }
+        parts.append("\(shelves) \(shelves == 1 ? "shelf" : "shelves")")
+        return parts.joined(separator: " · ")
     }
 
     private static func firstResumeCandidate(_ all: [ReadingProgress]) -> ContinueCandidate? {
@@ -172,41 +175,56 @@ struct LibraryView: View {
         return nil
     }
 
-    @ViewBuilder
+    // MARK: - Continue
+
     private func continueCard(book: Book, percent: Double) -> some View {
-        Button {
-            resumeBook = book
-        } label: {
-            HStack(spacing: Theme.Spacing.m) {
-                BookCardView(book: book, width: 56, showsTitle: false, progress: percent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Continue reading")
-                        .font(.system(.caption2, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .textCase(.uppercase)
-                    Text(book.title)
-                        .font(.system(.callout, design: .serif, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                        .lineLimit(1)
-                    Text("\(Int(percent * 100))% complete · \(book.author)")
-                        .font(.system(.caption))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1)
+        let tint = CoverArt.tint(for: book.categoryTags)
+        let minutesLeft = Int((Double(book.readMinutesEstimate) * (1 - percent)).rounded(.up))
+        return Button { resumeBook = book } label: {
+            ZStack(alignment: .bottomLeading) {
+                HStack(spacing: Theme.Spacing.m) {
+                    Color.clear.frame(width: 88)          // the cover stands here
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Continue").eyebrow()
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        Text(BookDetailView.shortTitle(book))
+                            .font(.system(.title3, weight: .bold))
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                            .lineLimit(2)
+                        Text(minutesLeft > 0
+                             ? "\(Int(percent * 100))% · \(minutesLeft) min left"
+                             : "\(Int(percent * 100))% read")
+                            .font(.system(.footnote))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        ProgressView(value: min(1, max(0, percent)))
+                            .tint(Theme.Palette.textPrimary)
+                            .padding(.top, 2)
+                    }
+                    Image(systemName: "play.fill")
+                        .font(.system(.body, weight: .bold))
+                        .foregroundStyle(Theme.Palette.appBackground)
+                        .frame(width: 48, height: 48)
+                        .background(Theme.Palette.textPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.5))
+                .padding(Theme.Spacing.m)
+                .frame(minHeight: 112)
+                .tintedGlass(tint, cornerRadius: 28)
+
+                BookCardView(book: book, width: 88, showsTitle: false)
+                    .padding(.leading, Theme.Spacing.m)
+                    .padding(.bottom, Theme.Spacing.m)
+                    .accessibilityHidden(true)
             }
-            .padding(Theme.Spacing.s)
-            .glassCard(cornerRadius: Theme.Radius.m)
+            .padding(.top, 40)                            // the cover rises above the glass
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Continue \(book.title), \(Int(percent * 100)) percent read")
     }
 
     // MARK: - Card actions
 
-    private func handleCardAction(book: Book, action: ShelfView.BookCardAction) {
+    private func handleCardAction(book: Book, action: BookCardAction) {
         switch action {
         case .edit:   editingBook = book
         case .delete: deleteCandidate = book
@@ -227,166 +245,33 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - Subviews
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(greetingName.isEmpty ? "Welcome." : "Hi \(greetingName),")
-                .font(.system(.body, weight: .regular))
-                .foregroundStyle(Theme.Palette.textSecondary)
-            Text("Sharpen your mind with great books.")
-                .font(.system(.largeTitle, design: .serif, weight: .bold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .multilineTextAlignment(.leading)
-        }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.top, Theme.Spacing.xs)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.Palette.textSecondary)
-            TextField("Search books and themes…", text: $searchText)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                .submitLabel(.done)
-                .onSubmit { searchFocused = false }
-            if !searchText.isEmpty {
-                Button { searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Clear search")
-            } else if searchFocused {
-                Button("Cancel") {
-                    searchFocused = false
-                }
-                .font(.system(.subheadline))
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, Theme.Spacing.s)
-        .background(
-            .ultraThinMaterial,
-            in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-                .strokeBorder(Theme.Palette.divider, lineWidth: 0.5)
-        )
-        .padding(.horizontal, Theme.Spacing.l)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: searchFocused)
-    }
-
-    /// Live results for the home search field — title, author, category and
-    /// theme matches across the whole shelf.
-    @ViewBuilder
-    private func searchResults(for query: String) -> some View {
-        let q = query.lowercased()
-        let matches = books.filter {
-            $0.title.lowercased().contains(q)
-            || $0.author.lowercased().contains(q)
-            || $0.detectedThemes.contains(where: { $0.lowercased().contains(q) })
-            || $0.categoryTags.contains(where: { $0.lowercased().contains(q) })
-        }
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(matches.isEmpty ? "No matches" : "Results")
-                .font(Typography.sectionTitle)
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .padding(.horizontal, Theme.Spacing.l)
-            if matches.isEmpty {
-                Text("Nothing on your shelf matches \"\(query)\".")
-                    .font(Typography.secondary)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.horizontal, Theme.Spacing.l)
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 110), spacing: Theme.Spacing.m)],
-                    alignment: .leading,
-                    spacing: Theme.Spacing.l
-                ) {
-                    ForEach(matches, id: \.id) { book in
-                        Button { selectedBook = book } label: {
-                            BookCardView(book: book, width: 110)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, Theme.Spacing.l)
-            }
-        }
-    }
+    // MARK: - Empty state
 
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.m) {
             Image(systemName: "books.vertical")
                 .font(.system(.largeTitle, weight: .light))
-                .foregroundStyle(Theme.Palette.textSecondary.opacity(0.7))
-                .padding(.bottom, Theme.Spacing.xs)
-            Text("Your shelf is empty")
-                .font(.system(.title2, design: .serif, weight: .semibold))
+                .foregroundStyle(Theme.Palette.textSecondary)
+            Text("Setting up your shelves")
+                .font(.system(.title3, weight: .bold))
                 .foregroundStyle(Theme.Palette.textPrimary)
-            Text("Import an EPUB or PDF to get started.")
+            Text("The summaries appear here in a moment. You can also import an EPUB or PDF.")
                 .font(.system(.subheadline))
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.l)
-            Button {
-                presentingPicker = true
-            } label: {
+            Button { presentingPicker = true } label: {
                 Label("Import a book", systemImage: "square.and.arrow.down")
                     .font(.system(.callout, weight: .semibold))
                     .padding(.horizontal, Theme.Spacing.l)
                     .padding(.vertical, Theme.Spacing.s + 2)
-                    .background(Theme.Palette.accent)
-                    // Inverted ink — readable in both color schemes.
+                    .background(Theme.Palette.accent, in: Capsule())
                     .foregroundStyle(Theme.Palette.appBackground)
-                    .clipShape(Capsule())
             }
-            .padding(.top, Theme.Spacing.xs)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.xxl)
-    }
-
-    private func recentShelf(progress: [UUID: Double]) -> some View {
-        let recent = Array(books.prefix(8))
-        return ShelfView(
-            title: "Recent",
-            subtitle: nil,
-            books: recent,
-            progressMap: progress,
-            onSelect: { book in selectedBook = book },
-            onLongPress: { book, action in handleCardAction(book: book, action: action) }
-        )
-    }
-
-    private var greetingName: String {
-        // iOS 16+ returns a generic device name unless the app declares the
-        // Personal Information entitlement, so we don't try to be clever —
-        // just a friendly default. The user can override in Settings later.
-        let trimmed = displayUserName().trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "" : trimmed
-    }
-
-    private func displayUserName() -> String {
-        #if canImport(UIKit)
-        let raw = UIDevice.current.name
-        // Strip generic device-name prefixes ("iPhone", "iPad", etc.) — those
-        // come back when the entitlement isn't granted.
-        let lower = raw.lowercased()
-        let generic = ["iphone", "ipad", "ipod", "mac"]
-        if generic.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") }) { return "" }
-        // "Luka's iPhone" → "Luka"
-        return String(raw.split(separator: "'").first ?? "")
-        #else
-        return ""
-        #endif
+        .padding(Theme.Spacing.xl)
+        .tintedGlass(Color(hex: "64748B"), cornerRadius: 28, strength: 0.12)
+        .padding(.horizontal, Theme.Spacing.m)
     }
 
     @MainActor
@@ -403,9 +288,6 @@ struct LibraryView: View {
     }
 }
 
-#if canImport(UIKit)
-import UIKit
-#endif
 
 #Preview {
     if let container = try? ModelContainer.bookAppPreview() {
