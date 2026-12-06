@@ -11,13 +11,11 @@ struct AcknowledgementsView: View {
                     .font(.callout)
             }
 
-            Section("Public-domain classics") {
-                Text("The Republic (Plato), The Prince (Machiavelli), and Beyond Good and Evil (Nietzsche) are in the public domain, sourced from Project Gutenberg.")
-                    .font(.callout)
-            }
-
             Section("Open source") {
                 license("Readium Swift Toolkit", "BSD-3-Clause")
+                license("Kokoro-82M voice model (hexgrad)", "Apache-2.0")
+                license("speech-swift (soniqo)", "Apache-2.0")
+                license("swift-transformers (Hugging Face)", "Apache-2.0")
                 license("SwiftSoup", "MIT")
                 license("CryptoSwift", "Attribution")
                 license("ZIPFoundation", "MIT")

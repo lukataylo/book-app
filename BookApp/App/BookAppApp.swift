@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct BookAppApp: App {
@@ -14,12 +15,22 @@ struct BookAppApp: App {
         || CommandLine.arguments.contains("-uitesting")
 
     init() {
-        // Try CloudKit-backed container first; fall back to in-memory if
-        // CloudKit setup fails (simulator without iCloud, missing entitlement,
-        // etc). If neither works we surface a recoverable error rather than
+        // Earlier builds scheduled a repeating daily-review reminder. That
+        // feature is gone; clear any reminder still queued so it can't
+        // keep firing. Removing pending requests never prompts the user.
+        if !UserDefaults.standard.bool(forKey: "Cleanup.legacyRemindersCleared") {
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            UserDefaults.standard.set(true, forKey: "Cleanup.legacyRemindersCleared")
+        }
+        // Try the CloudKit-backed container first; if that fails, the same
+        // store without sync (so nothing the user has is lost from view);
+        // in-memory only as a last resort. If nothing works we surface a recoverable error rather than
         // crashing — the user can at least read the message and reinstall.
         if let cloud = try? ModelContainer.bookApp() {
             self.container = cloud
+            self.containerError = nil
+        } else if let local = try? ModelContainer.bookAppLocal() {
+            self.container = local
             self.containerError = nil
         } else if let mem = try? ModelContainer.bookAppPreview() {
             self.container = mem

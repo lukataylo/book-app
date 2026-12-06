@@ -1,8 +1,7 @@
 import Foundation
 
 /// Tracks the user's one-time, explicit consent to send their content to
-/// Anthropic (Claude) before any cloud transformation or cloud teach-back
-/// grading runs.
+/// Anthropic (Claude) before any cloud request runs.
 ///
 /// Apple Guideline 5.1.2(i) (Nov 2025) requires a named, pre-transmission
 /// consent gate before user content is sent to a third-party AI. The flag is

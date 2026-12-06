@@ -40,8 +40,8 @@ Future `xcodegen generate` runs honour whatever's in it.
 
 ## Step 1 — pick a unique bundle ID
 
-`com.bookapp.app` is generic and will clash with anything else under your
-Apple ID. Open `project.yml`, change two things:
+The committed bundle ID (`com.lukataylor.bookapp`) belongs to another
+team, so pick your own. Open `project.yml` and change:
 
 ```yaml
 settings:
@@ -50,17 +50,19 @@ settings:
 ```
 
 If you're going the iCloud route, also rename the container in
-`project.yml`, `BookApp/Supporting/Info.plist`, and
-`BookApp/Supporting/BookApp.entitlements`:
+`BookApp/Supporting/Info.plist`,
+`BookApp/Supporting/BookApp.entitlements`,
+`BookApp/App/ModelContainer+BookApp.swift` and
+`BookApp/Services/Storage/BookStore.swift`:
 
 ```
-iCloud.com.bookapp.app   →   iCloud.com.<yourname>.bookapp
+iCloud.com.lukataylor.bookapp   →   iCloud.com.<yourname>.bookapp
 ```
 
 Re-generate the Xcode project:
 
 ```bash
-cd /Users/lukadadiani/Documents/book-app
+cd book-app
 xcodegen generate
 ```
 
@@ -68,15 +70,12 @@ xcodegen generate
 
 Open `BookApp/Supporting/BookApp.entitlements` in any text editor and
 delete the four iCloud-related keys: `com.apple.developer.icloud-*` and
-`com.apple.developer.ubiquity-*`. Keep `com.apple.security.app-sandbox`,
-`com.apple.security.files.user-selected.read-write`,
-`com.apple.security.network.client`, and the audio one.
+`com.apple.developer.ubiquity-*`. Keep the remaining keys.
 
-Then in `BookApp/App/ModelContainer+BookApp.swift` change the production
-container call to use the local store. The app already falls back to a
-local container when CloudKit setup fails, so even leaving it as-is just
-means you'll see a warning in the console once at launch — pick whichever
-you prefer.
+No code change is needed: when the CloudKit-backed container can't be
+opened, the app falls back to the same store on disk without sync (and
+to an in-memory store only if that fails too), and book files go to
+Application Support instead of iCloud Drive.
 
 Re-run `xcodegen generate` if you edited `project.yml`.
 
@@ -124,16 +123,15 @@ is there. Open it.
 
 ## What to expect on first run
 
-- The library's auto-categorised shelves show up immediately because the
-  bundled `SeedBooks/` folder is part of the app and seeds on first
-  launch (curated metadata in code; no API calls needed).
-- The Prince has 4 variants (Original + 2 compressions + Harari restyle)
-  pre-baked. Beyond Good & Evil has 2 (Original + 1 compression). The
-  Republic has Original only. Generating the rest needs an Anthropic API
-  key in Settings → AI on the phone, then tapping "Generate" in the
-  Transformation Studio.
-- TTS uses your iPhone's premium Siri voices — the first time you pick
-  one, iOS downloads it (a few hundred MB).
+- A short onboarding, then the library. Its categorised shelves show up
+  immediately because the 80 bundled summaries (`Resources/SummaryPacks/`)
+  seed on first launch; no API calls needed.
+- Transformations run on-device on Apple Intelligence devices (iOS 26+).
+  Otherwise they need an Anthropic API key in Settings → AI on the phone,
+  and the first cloud run asks for consent before sending anything.
+- TTS uses the system voices installed on your iPhone (Enhanced and
+  Premium voices are downloaded in iOS Settings). The optional neural
+  voice is a separate ~320 MB download from the Listen sheet.
 
 ## Wireless debugging (nice-to-have)
 

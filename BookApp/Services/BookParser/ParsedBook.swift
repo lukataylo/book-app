@@ -2,7 +2,7 @@ import Foundation
 
 /// Output of any book parser. Holds metadata + the full plain-text body
 /// (used by the LLM stack and TTS) plus a structured chapter index for the
-/// reader and key-learnings extraction.
+/// reader.
 struct ParsedBook: Sendable {
     var title: String
     var author: String
@@ -56,14 +56,12 @@ enum ParserError: Error, LocalizedError {
     case unsupportedFormat(String)
     case fileUnreadable(String)
     case decodingFailed(String)
-    case mobiConversionFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat(let f):     return "Unsupported format: \(f)"
         case .fileUnreadable(let m):        return "Couldn't read file: \(m)"
         case .decodingFailed(let m):        return "Couldn't decode book: \(m)"
-        case .mobiConversionFailed(let m):  return "MOBI conversion failed: \(m)"
         }
     }
 }

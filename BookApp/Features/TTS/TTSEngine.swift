@@ -59,6 +59,21 @@ final class TTSEngine: NSObject {
     /// tap Listen.
     private var activeUtterance: AVSpeechUtterance?
     private var sleepTimer: Timer?
+    // Neural-voice playback. `neuralToken` identifies the paragraph the
+    // engine intends to be narrating; a task whose token is stale stops
+    // at its next checkpoint (same idea as `activeUtterance` above).
+    private var neuralPlayerStorage: NeuralPlayer?
+    /// Built on first use — most sessions never touch the neural voice.
+    private var neuralPlayer: NeuralPlayer {
+        if let neuralPlayerStorage { return neuralPlayerStorage }
+        let player = NeuralPlayer()
+        neuralPlayerStorage = player
+        return player
+    }
+    private var neuralTask: Task<Void, Never>?
+    private var neuralRender: Task<[Float], Error>?
+    private var neuralToken = 0
+    private var neuralActive = false
     /// Identifies the content currently loaded into the engine so callers
     /// can detect "Listen tab tapped on a different book than the one we
     /// were narrating". Without this, `togglePlayback` would resume the
@@ -104,12 +119,18 @@ final class TTSEngine: NSObject {
         configureRemoteControls()
         configureAudioInterruptionHandling()
         configureRouteChangeHandling()
+        configureMemoryWarningHandling()
         // Audio session is configured + activated lazily on first play —
         // doing it at init() can race with app launch and silently fail.
     }
 
     func configure(settings: TTSSettings) {
         self.settings = settings
+        // Warm the neural voice from disk as soon as we know it's wanted,
+        // so the first tap of Listen doesn't wait on a Core ML load.
+        if settings.useNeuralVoice, isPlaying, NeuralVoiceService.isInstalled {
+            Task { await NeuralVoiceService.shared.ensureLoaded() }
+        }
     }
 
     /// Optional metadata for the lock-screen / control-centre card. Caller
@@ -195,6 +216,7 @@ final class TTSEngine: NSObject {
             activeUtterance = nil   // any pending didFinish will be ignored
             synth.stopSpeaking(at: .immediate)
         }
+        cancelNeural()
         self.paragraphs = cleaned
         self.sourceIndexes = sources
         self.currentParagraph = max(0, min(index, cleaned.count - 1))
@@ -207,7 +229,11 @@ final class TTSEngine: NSObject {
 
     func pause() {
         lastUserAction = .now
-        synth.pauseSpeaking(at: .word)
+        if neuralActive {
+            neuralPlayer.pause()
+        } else {
+            synth.pauseSpeaking(at: .word)
+        }
         isPlaying = false
         updateNowPlaying()
     }
@@ -220,7 +246,9 @@ final class TTSEngine: NSObject {
         // back to re-speaking when there's nothing in flight at all.
         lastUserAction = .now
         activateAudioSession()
-        if synth.isPaused || synth.isSpeaking {
+        if neuralActive {
+            neuralPlayer.resume()
+        } else if synth.isPaused || synth.isSpeaking {
             synth.continueSpeaking()
         } else {
             speakCurrent()
@@ -235,6 +263,7 @@ final class TTSEngine: NSObject {
         // next play() call.
         activeUtterance = nil
         synth.stopSpeaking(at: .immediate)
+        cancelNeural()
         isPlaying = false
         currentRange = NSRange(location: 0, length: 0)
         currentText = ""
@@ -248,6 +277,7 @@ final class TTSEngine: NSObject {
     /// top — wired to a "rewind" / restart button in the mini-player.
     func restartCurrentParagraph() {
         synth.stopSpeaking(at: .immediate)
+        cancelNeural()
         speakCurrent()
         isPlaying = true
         updateNowPlaying()
@@ -256,6 +286,7 @@ final class TTSEngine: NSObject {
     func skipForward() {
         guard currentParagraph + 1 < paragraphs.count else { stop(); return }
         synth.stopSpeaking(at: .immediate)
+        cancelNeural()
         currentParagraph += 1
         speakCurrent()
         notifyParagraphChanged()
@@ -278,6 +309,7 @@ final class TTSEngine: NSObject {
         // way music players treat the back button.
         if currentRange.location < 6 && currentParagraph > 0 {
             synth.stopSpeaking(at: .immediate)
+            cancelNeural()
             currentParagraph -= 1
             speakCurrent()
             notifyParagraphChanged()
@@ -289,8 +321,15 @@ final class TTSEngine: NSObject {
     /// Apply a new rate / pitch / voice immediately by stopping the current
     /// utterance and re-speaking from the top of the current paragraph.
     func applyLiveSettingChange() {
-        guard isPlaying else { return }
+        guard isPlaying else {
+            // Paused mid-paragraph on the neural voice: drop what was
+            // rendered with the old settings so resume() re-speaks the
+            // paragraph with the new ones.
+            if neuralActive { cancelNeural() }
+            return
+        }
         synth.stopSpeaking(at: .immediate)
+        cancelNeural()
         speakCurrent()
     }
 
@@ -414,6 +453,14 @@ final class TTSEngine: NSObject {
             return
         }
         currentText = text
+        if settings.useNeuralVoice, NeuralVoiceService.isInstalled {
+            speakNeural(text)
+        } else {
+            speakSystem(text)
+        }
+    }
+
+    private func speakSystem(_ text: String) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = clampedRate(settings.rate)
         utterance.pitchMultiplier = Float(max(0.5, min(2.0, settings.pitch)))
@@ -428,6 +475,103 @@ final class TTSEngine: NSObject {
         // from the natural end of the current utterance.
         activeUtterance = utterance
         synth.speak(utterance)
+    }
+
+    // MARK: Neural voice
+
+    /// Narrate `text` with the on-device neural voice, sentence by
+    /// sentence. Each sentence is rendered off the main actor while the
+    /// previous one plays, so there is no gap between them. The sentence
+    /// being spoken is published through `currentRange`, which the reader
+    /// already uses to paint the highlight.
+    ///
+    /// Any failure (model missing, render error) falls back to the system
+    /// voice for this paragraph — Listen never goes silent.
+    private func speakNeural(_ text: String) {
+        cancelNeural()
+        let sentences = NeuralSpeech.sentences(in: text)
+        // Nothing speakable (whitespace only): let the system path finish
+        // it instantly and advance.
+        guard !sentences.isEmpty else { speakSystem(text); return }
+        activeUtterance = nil      // a late didFinish from the system voice must not advance us
+        currentRange = NSRange(location: 0, length: 0)
+        neuralToken += 1
+        let token = neuralToken
+        neuralActive = true
+        let voice = settings.neuralVoiceID
+        let speed = NeuralSpeech.speed(forRate: settings.rate)
+
+        neuralTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let service = NeuralVoiceService.shared
+            guard await service.ensureLoaded() else {
+                self.fallBackToSystemVoice(text, token: token)
+                return
+            }
+            guard token == self.neuralToken else { return }
+
+            @MainActor func render(_ index: Int) -> Task<[Float], Error> {
+                let sentence = sentences[index].text
+                let task = Task { try await service.synthesize(sentence, voice: voice, speed: speed) }
+                self.neuralRender = task     // so cancelNeural() can drop it
+                return task
+            }
+
+            var pending: Task<[Float], Error>? = render(0)
+            for (index, sentence) in sentences.enumerated() {
+                let samples: [Float]
+                do {
+                    guard let task = pending else { break }
+                    samples = try await task.value
+                } catch {
+                    self.fallBackToSystemVoice(text, token: token)
+                    return
+                }
+                guard token == self.neuralToken else { pending?.cancel(); return }
+                // Start rendering the next sentence before this one plays.
+                pending = index + 1 < sentences.count ? render(index + 1) : nil
+                self.currentRange = sentence.range
+                let played = await self.neuralPlayer.play(samples)
+                guard token == self.neuralToken else {
+                    pending?.cancel()
+                    return
+                }
+                guard played else {
+                    // The audio engine wouldn't start. Stop here, keeping
+                    // the position, instead of racing silently through
+                    // the rest of the book.
+                    self.cancelNeural()
+                    self.isPlaying = false
+                    self.lastError = "Couldn't start audio playback. Tap play to try again."
+                    self.updateNowPlaying()
+                    return
+                }
+            }
+            self.neuralActive = false
+            self.neuralTask = nil
+            guard self.isPlaying else { return }
+            self.skipForward()
+        }
+    }
+
+    private func fallBackToSystemVoice(_ text: String, token: Int) {
+        guard token == neuralToken else { return }
+        neuralActive = false
+        neuralTask = nil
+        lastError = "The neural voice isn't available right now — using the system voice."
+        guard isPlaying else { return }
+        speakSystem(text)
+    }
+
+    /// Invalidate any in-flight neural narration and silence the player.
+    private func cancelNeural() {
+        neuralToken += 1
+        neuralTask?.cancel()
+        neuralTask = nil
+        neuralRender?.cancel()
+        neuralRender = nil
+        neuralActive = false
+        neuralPlayerStorage?.stop()
     }
 
     private func clampedRate(_ raw: Double) -> Float {
@@ -541,6 +685,25 @@ final class TTSEngine: NSObject {
                 @unknown default:
                     break
                 }
+            }
+        }
+        observers.append(token)
+        #endif
+    }
+
+    /// The neural voice holds ~200 MB once loaded. Give it back under
+    /// memory pressure when nothing is being narrated; it reloads from
+    /// disk on the next Listen.
+    private func configureMemoryWarningHandling() {
+        #if canImport(UIKit)
+        let token = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.neuralActive else { return }
+                NeuralVoiceService.shared.unload()
             }
         }
         observers.append(token)

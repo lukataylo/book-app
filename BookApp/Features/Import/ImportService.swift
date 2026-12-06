@@ -4,7 +4,7 @@ import SwiftData
 /// Orchestrates the full import flow:
 ///
 /// 1. Copy file → iCloud-backed Documents container
-/// 2. Run the right parser (or convert MOBI → EPUB first)
+/// 2. Run the right parser
 /// 3. Persist `Book` + `BookVariant(.original)` in SwiftData
 /// 4. Kick off a background local-LLM job to auto-tag categories + themes
 ///
@@ -27,7 +27,7 @@ final class ImportService {
 
         var errorDescription: String? {
             switch self {
-            case .unknownFormat(let ext): return "Unknown format: .\(ext)"
+            case .unknownFormat(let ext): return "BookApp can't open .\(ext) files. Import an EPUB or PDF."
             case .parserFailed(let e):    return "Couldn't read book: \(e.localizedDescription)"
             case .persistFailed(let e):   return "Couldn't save: \(e.localizedDescription)"
             }
@@ -45,7 +45,6 @@ final class ImportService {
         let bookID = UUID()
         let (storedURL, bookmark) = try store.ingestOriginal(from: sourceURL, bookID: bookID, format: format)
 
-        // MOBI: convert to EPUB once, then treat the EPUB as the canonical original.
         let parser: BookParser
         let parsedURL: URL
         let parsedFormat: BookFormat
@@ -58,16 +57,7 @@ final class ImportService {
             parser = PDFParser()
             parsedURL = storedURL
             parsedFormat = .pdf
-        case .mobi:
-            do {
-                let epubURL = try await MOBIConverter().convert(storedURL)
-                parser = EPUBParser()
-                parsedURL = epubURL
-                parsedFormat = .epub
-            } catch {
-                throw ImportError.parserFailed(error)
-            }
-        case .unknown:
+        case .mobi, .unknown:
             throw ImportError.unknownFormat(sourceURL.pathExtension)
         }
 
@@ -165,7 +155,6 @@ final class ImportService {
         switch url.pathExtension.lowercased() {
         case "epub":              return .epub
         case "pdf":               return .pdf
-        case "mobi", "azw", "azw3": return .mobi
         default:                  return .unknown
         }
     }

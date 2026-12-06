@@ -33,6 +33,12 @@ packages:
   Readium:
     url: https://github.com/readium/swift-toolkit
     from: "3.0.0"
+  # On-device neural narration (Kokoro-82M, Core ML, Apache-2.0). Pinned
+  # to a revision: the package's last tag predates the Core ML Kokoro API.
+  # Only the KokoroTTS product is linked; the rest of the package isn't built.
+  SpeechSwift:
+    url: https://github.com/soniqo/speech-swift
+    revision: ef9f738aced65f069fb5752e8b48f1c5e03d0527
   # MLXSwift is opt-in. Add it after running:
   #   xcodebuild -downloadComponent MetalToolchain
   # then uncomment below + the dependency in the BookApp target.
@@ -52,6 +58,7 @@ targets:
         excludes:
           - "Supporting/Info.plist"
           - "Supporting/BookApp.entitlements"
+          - "Supporting/*.xcconfig*"   # build config, not app content
           - "Supporting/PrivacyInfo.xcprivacy"   # added below as explicit resource
           - "Resources/SummaryPacks"  # added below as folder reference
       # Privacy manifest — required by App Review since 2024. Apple wants
@@ -60,7 +67,7 @@ targets:
       - path: BookApp/Supporting/PrivacyInfo.xcprivacy
         buildPhase: resources
       # Folder-reference for the summary catalog ("The Big Ideas in …")
-      # JSON packs — Read/Remember/Act seed content. SummaryPackLoader
+      # JSON packs — the seed library. SummaryPackLoader
       # walks this directory at launch.
       - path: BookApp/Resources/SummaryPacks
         type: folder
@@ -76,6 +83,8 @@ targets:
         product: ReadiumStreamer
       - package: Readium
         product: ReadiumNavigator
+      - package: SpeechSwift
+        product: KokoroTTS
       - target: BookAppWidget
       # - package: MLXSwift
       #   product: MLXLLM

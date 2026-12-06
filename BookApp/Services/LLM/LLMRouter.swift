@@ -3,7 +3,7 @@ import Foundation
 /// Decides which provider + model handles each task. See plan §"LLM routing rules".
 ///
 /// The router is the only place that knows about provider availability — every
-/// caller (TransformationEngine, ExtractionEngine, etc.) just hands it a task and
+/// caller (TransformationEngine, ImportService) just hands it a task and
 /// gets back a finished `LLMResponse`. If the preferred provider isn't available
 /// it falls through to the next one in the chain (local → cloud, or vice versa).
 final actor LLMRouter {
@@ -24,12 +24,12 @@ final actor LLMRouter {
     /// so users without a Claude API key still get usable output.
     func plan(for task: LLMTask, sourceTokens: Int) -> [LLMModel] {
         switch task {
-        case .categoryTagging, .keyLearningsExtraction, .quizGeneration, .shortSummary:
+        case .categoryTagging:
+            // Background work the user never sees a prompt for: on-device
+            // only. Books stay untagged where Apple Intelligence is absent.
+            return [.appleFoundation]
+        case .shortSummary:
             return [.appleFoundation, .claudeHaiku4_5]
-        case .knowledgeCards, .actionPlan:
-            // Structured-JSON output benefits from a stronger cloud fallback
-            // than Haiku, but the local-first policy still applies.
-            return [.appleFoundation, .claudeSonnet4_6, .claudeHaiku4_5]
         case .compression:
             return [.appleFoundation, .claudeSonnet4_6, .claudeOpus4_7]
         case .expansion(let ratio):
@@ -39,10 +39,6 @@ final actor LLMRouter {
             return [.appleFoundation, .claudeOpus4_7, .claudeSonnet4_6]
         case .themeOmission:
             return [.appleFoundation, .claudeSonnet4_6, .claudeOpus4_7]
-        case .combined:
-            return [.appleFoundation, .claudeOpus4_7, .claudeSonnet4_6]
-        case .chatWithBook:
-            return [.appleFoundation, .claudeSonnet4_6, .claudeHaiku4_5]
         }
     }
 
@@ -52,13 +48,22 @@ final actor LLMRouter {
     func run(_ task: LLMTask, request: LLMRequest, sourceTokens: Int? = nil) async throws -> LLMResponse {
         let plan = self.plan(for: task, sourceTokens: sourceTokens ?? Chunker.tokenEstimate(request.cachedSourceText ?? request.userPrompt))
         var lastError: Error = LLMError.noProviderAvailable
+        var needsConsent = false
 
         for model in plan {
             try Task.checkCancellation()
             let provider: LLMProvider
             switch model.providerID {
             case .foundationModels, .mlx: provider = local
-            case .anthropic:              provider = cloud
+            case .anthropic:
+                // Nothing is sent to Anthropic before the user has agreed
+                // to it — including background work like import tagging,
+                // which never shows the consent sheet itself.
+                guard CloudConsent.granted else {
+                    if await cloud.isAvailable() { needsConsent = true }
+                    continue
+                }
+                provider = cloud
             }
             guard await provider.isAvailable() else { continue }
             var attempt = request
@@ -92,6 +97,10 @@ final actor LLMRouter {
                 continue
             }
         }
+        // Local couldn't do it and the only thing standing between the
+        // user and a result is the consent prompt — say so, so the UI can
+        // ask instead of showing a dead-end error.
+        if needsConsent { throw LLMError.consentRequired }
         throw lastError
     }
 }

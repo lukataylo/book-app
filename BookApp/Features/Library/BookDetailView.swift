@@ -20,11 +20,8 @@ struct BookDetailView: View {
     private enum Destination: Hashable {
         case reader(UUID)         // variant id
         case transform(UUID)      // source variant id
-        case cards                // knowledge-card deck (Remember)
-        case plan                 // action plan (Act)
     }
     @State private var route: Destination?
-    @State private var showLearnings = false
     @State private var originalProgress: Double = 0
 
     var body: some View {
@@ -37,9 +34,6 @@ struct BookDetailView: View {
                 continueButton
                 variantsSection
                 actionsSection
-                if let learnings = book.keyLearnings, !learnings.isEmpty {
-                    learningsPreview(learnings)
-                }
                 if book.isSummaryEdition, !book.sourceAttribution.isEmpty {
                     attributionFooter
                 }
@@ -71,15 +65,7 @@ struct BookDetailView: View {
                 if let v = (book.variants ?? []).first(where: { $0.id == id }) {
                     TransformationStudioView(book: book, sourceVariant: v)
                 }
-            case .cards:
-                CardDeckView(book: book)
-            case .plan:
-                ActionPlanView(book: book)
             }
-        }
-        .sheet(isPresented: $showLearnings) {
-            BookLearningsView(book: book)
-                .presentationDetents([.medium, .large])
         }
         .task {
             // Read progress once when the screen appears — was running on
@@ -260,40 +246,11 @@ struct BookDetailView: View {
 
     private var actionsSection: some View {
         VStack(spacing: 0) {
-            if !(book.knowledgeCards ?? []).isEmpty {
-                Button {
-                    route = .cards
-                } label: {
-                    actionRow(title: "Remember",
-                              subtitle: "\(book.knowledgeCards?.count ?? 0) knowledge cards")
-                }
-                .buttonStyle(.plain)
-                Divider().background(Theme.Palette.divider)
-            }
-            if !(book.actionItems ?? []).isEmpty {
-                Button {
-                    route = .plan
-                } label: {
-                    actionRow(title: "Act",
-                              subtitle: "14-day plan · \(book.actionItems?.filter(\.completed).count ?? 0)/\(book.actionItems?.count ?? 0) done")
-                }
-                .buttonStyle(.plain)
-                Divider().background(Theme.Palette.divider)
-            }
-            Button {
-                showLearnings = true
-            } label: {
-                actionRow(title: "Key learnings",
-                          subtitle: book.keyLearnings?.isEmpty == false
-                            ? "\(book.keyLearnings?.count ?? 0) saved" : "Auto-extract key takeaways")
-            }
-            .buttonStyle(.plain)
-            Divider().background(Theme.Palette.divider)
             Button {
                 if let original = book.originalVariant { route = .transform(original.id) }
             } label: {
-                actionRow(title: "Transform",
-                          subtitle: "Compress, expand, restyle, or omit themes")
+                actionRow(title: "Restyle",
+                          subtitle: "Shorter, longer, another voice, or leave themes out")
             }
             .buttonStyle(.plain)
         }
@@ -333,31 +290,6 @@ struct BookDetailView: View {
                 RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
                     .stroke(Theme.Palette.divider, lineWidth: 0.5)
             )
-    }
-
-    // MARK: - Learnings preview
-
-    @ViewBuilder
-    private func learningsPreview(_ learnings: [KeyLearning]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Recent learnings")
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                ForEach(Array(learnings.prefix(3))) { l in
-                    HStack(alignment: .top, spacing: 10) {
-                        Circle()
-                            .fill(Theme.Palette.textSecondary.opacity(0.4))
-                            .frame(width: 5, height: 5)
-                            .padding(.top, 8)
-                        Text(l.text)
-                            .font(.system(.subheadline))
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                            .lineLimit(3)
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - Helpers

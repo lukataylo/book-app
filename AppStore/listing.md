@@ -11,7 +11,7 @@
 
 `BookApp — Read, Listen, Adapt`
 
-(28 chars)
+(29 chars)
 
 ## Subtitle (30 chars)
 
@@ -21,54 +21,51 @@
 
 ## Promotional Text (170 chars, editable any time)
 
-`Compress a 400-page book to a 20-page summary. Expand notes into full chapters. Listen on-device. Speed-read with paragraph and word highlighting. Your shelf, in your pocket.`
+`Compress a 400-page book to a 20-page summary. Expand notes into full chapters. Listen on-device. Speed-read with paragraph and word highlighting. Your shelf, with you.`
 
-(170 chars)
+(168 chars)
 
 ## Description (4000 chars)
 
 ```
 BookApp turns every book on your shelf into a tool that bends around your time.
 
-Read, Remember, Act
-Start with the big ideas: original 15-minute summaries of major non-fiction, written as idea-level companions with full attribution. Turn any book into a deck of swipeable knowledge cards — one idea per card — and save the keepers. Then put the book to work: a 14-day action plan per title, checkable in-app or exported straight to your Calendar (write-only) and Reminders.
+Start with the big ideas
+80 original 15-minute summaries of major non-fiction, written as idea-level companions with full attribution. Import your own EPUB and PDF books alongside them. Highlight and bookmark as you read, and pick up exactly where you left off.
 
 Compress or expand
-Have an hour, but the book takes ten? Compress it to a 20-page summary that keeps the author's voice and every key idea. Or take a five-page essay and expand it to a full chapter when you want to go deeper. Compression and expansion run on Apple's on-device intelligence when possible, and on a cloud AI model (Anthropic) when the text is long or the task is hard — you always see the model and the cost before anything runs.
+Have an hour, but the book takes ten? Compress it to a 20-page summary that keeps the author's voice and every key idea. Or take a five-page essay and expand it to a full chapter when you want to go deeper. Compression and expansion run on Apple's on-device intelligence where it's available, and otherwise on a cloud AI model (Anthropic) using your own API key — you see the model and the estimated cost before anything runs.
 
 Listen, on-device
-Every book becomes an audiobook with the system's premium voices. The current word lights up as it's spoken, the page flips itself, and lock-screen controls keep working in the background. No cloud round-trip; nothing leaves the device.
+Every book becomes an audiobook with the system's premium voices. The current word lights up as it's spoken, the page scrolls to keep up, and lock-screen controls keep working in the background. Want a more natural sound? Download the optional neural voice once (about 320 MB) and it runs entirely on your device, offline, with the highlight following sentence by sentence. No cloud round-trip; nothing you read leaves the device.
 
 Speed read
-Three modes — paragraph + word highlight, single-word focus, and Spritz-style RSVP — at any pace from 150 to 1,200 words per minute. Pause at punctuation, jump back a sentence, hand it off to TTS when you've found a passage worth hearing.
+The current paragraph and word light up and the page advances for you, at any pace from 150 to 1,200 words per minute. It pauses at punctuation, and you can jump back a sentence or switch to Listen when you've found a passage worth hearing.
 
 Re-style
-Make a dense academic chapter read more like a spare, literary essay. Strip every reference to a theme you're not interested in. Try a single chapter as a different voice before committing to the whole book.
-
-Key learnings
-Pull 5 to 15 key learnings from any book in seconds. Edit, star, export to Markdown or JSON. Quiz yourself with auto-generated flashcards.
+Make a dense academic chapter read more like a spare, literary essay. Strip every reference to a theme you're not interested in.
 
 Your library, in iCloud
-Your shelf, your reading position, your annotations, your transformations — all sync across iPhone, iPad and Mac. Books live in your iCloud Drive so they're yours, not ours.
+Your shelf, your reading position, your highlights, your transformations — all sync across your iPhone and iPad. Books live in your iCloud Drive so they're yours, not ours.
 
 Built around great typography
 New York for titles, San Francisco for chrome, your choice of font and theme for the page itself. Sepia, light, dark and true black. Margins, line spacing, paragraph gaps — all tunable.
 
 Privacy
-The cloud AI is accessed with your own Anthropic API key, which lives in your Keychain. Cloud transformations send the source text to the Anthropic API only when you confirm the run, and only for the duration of that request. Local transformations stay on your device. Nothing is uploaded to BookApp.
+The cloud AI is accessed with your own Anthropic API key, which lives in your Keychain. Nothing is sent to Anthropic until you agree to it in a one-time prompt; after that, cloud requests send the text they need to the Anthropic API for that request only. Local transformations stay on your device. Nothing is uploaded to BookApp.
 
 Supported formats
-EPUB and PDF, native. MOBI on the roadmap.
+EPUB and PDF.
 
 BookApp is free. No subscription, no in-app purchases, no ads, no telemetry. Cloud transformations are optional and use your own Anthropic API key, billed directly by Anthropic.
 ```
 
-(~2,300 chars — well under limit)
+(~2,600 chars — well under limit)
 
 ## Keywords (100 chars, comma-separated, no spaces)
 
 ```
-epub,ebook,reader,audiobook,tts,speed-reading,summary,books,flashcard,compress,book-notes,transform
+epub,ebook,reader,audiobook,tts,speed-reading,summary,books,highlight,compress,pdf,listen,transform
 ```
 
 (99 chars)
@@ -98,7 +95,7 @@ epub,ebook,reader,audiobook,tts,speed-reading,summary,books,flashcard,compress,b
 
 **Free.** No in-app purchases, no subscriptions, no ads.
 
-All core features (the bundled summaries, reader, on-device TTS, speed reading, key-learnings extraction, spaced-repetition review, and on-device AI transformations on supported hardware) are free and require no payment and no key. Optional cloud transformations use the user's own Anthropic API key and are billed directly by Anthropic — the app never marks up or collects any cloud cost.
+All core features (the bundled summaries, reader, on-device TTS including the optional downloadable neural voice, speed mode, and on-device AI transformations on supported hardware) are free and require no payment and no key. Optional cloud transformations use the user's own Anthropic API key and are billed directly by Anthropic — the app never marks up or collects any cloud cost.
 
 ## What's New (4000 chars per version)
 
@@ -106,25 +103,24 @@ Initial release.
 
 ```
 Hello.
-- Library: import epub or pdf from iCloud Drive, group by category.
+- Library: 80 original book summaries, plus your own epub and pdf imports, grouped by category.
 - Reader: clean reflowable text, font / margin / theme controls.
-- Listen: on-device TTS with word-level highlighting.
-- Speed read: three modes from 150 to 1,200 wpm.
+- Listen: on-device TTS with word-level highlighting, plus an optional downloadable neural voice.
+- Speed read: paragraph and word highlighting from 150 to 1,200 wpm.
 - Transform: compress, expand, re-style, omit themes.
-- Learnings: extract, edit, export.
-- Sync: every book and every transformation across all your Apple devices.
+- Sync: every book and every transformation across your iPhone and iPad.
 ```
 
 ## Screenshots brief
 
 The reviewer needs five screenshots per device (iPhone 6.7" required, iPhone
-6.1" optional, iPad 12.9" if iPad supported). Suggested order:
+6.1" optional, iPad 13" — required, the app supports iPad). Suggested order:
 
 1. **Library home** — empty-state version is cleanest. Title "Sharpen your mind with great books." commands the screen.
 2. **Library with books** — three filled shelves: "Top selections", "Self-improvement", "Philosophy".
-3. **Reader** — Chapter 1 of *The Psychopathology of Everyday Things* in serif, sepia theme, bottom bar visible.
+3. **Reader** — the opening of one of the bundled summaries in serif, sepia theme, bottom bar visible.
 4. **Transformation Studio** — the AI panel mid-run, showing "Compressing → 28 pages, ~$0.42" and the cost preview.
-5. **Speed reader** — RSVP mode, single bold word at the optical pivot.
+5. **Speed mode** — the reader with the current paragraph and word highlighted and the WPM controls visible.
 
 Caption typography: New York Bold, 56pt, off-white on the cream background, single sentence each:
 
@@ -134,12 +130,13 @@ Caption typography: New York Bold, 56pt, off-white on the cream background, sing
 4. *Reshape any book to your schedule.*
 5. *Read at the speed of thought.*
 
-Avoid screenshots that show dummy text — use real public-domain Project
-Gutenberg content (e.g. *Pride and Prejudice*, *Walden*, *Meditations*).
+Avoid screenshots that show dummy text — use the bundled original
+summaries. Screenshots must show the shipping build: two tabs (Library,
+Settings) and no removed features.
 
 ## In-app purchase
 
-None. The app is free with no in-app purchases. (A future "BookApp+" tier is only an idea and is not part of this submission.)
+None. The app is free with no in-app purchases.
 
 ## Review notes (private to App Review)
 
@@ -156,9 +153,8 @@ any key the reviewer can:
   - Read the 80 bundled book summaries.
   - Use the reader (EPUB/PDF import, fonts, themes, margins).
   - Use on-device text-to-speech with word-level highlighting.
-  - Use the spaced-repetition review of saved knowledge cards and key
-    learnings.
-  - Use speed-reading (paragraph/word, single-word, RSVP modes).
+  - Highlight and bookmark passages.
+  - Use Speed mode (paragraph and word highlighting, 150-1,200 wpm).
 None of these features require a key, an account, or a purchase. We ask
 that the reviewer test these first to confirm the app delivers value
 out of the box.
@@ -186,6 +182,25 @@ API key in the App Review Information field. Please add it in
 Settings → AI to test compress / expand / re-style. It can be revoked
 after review.
 
+CLOUD CONSENT (Guideline 5.1.2(i))
+Nothing is sent to Anthropic until the user taps "Allow" on a one-time
+prompt ("Send this book to Anthropic?") that names Anthropic and what is
+sent. The prompt appears the first time a transformation needs a cloud
+model. The gate is enforced centrally in the app's model router.
+Category tagging of imported books runs on-device only.
+
+OPTIONAL NEURAL VOICE DOWNLOAD
+Listen works out of the box with Apple's system voices. In the Listen
+sheet the user can optionally tap "Download neural voice (320 MB)" to
+fetch an open-source voice model (Kokoro-82M, Core ML, Apache-2.0) from
+Hugging Face. The download is one-time, user-initiated, shows its size
+and progress, and contains model weights only — no executable code. It
+is stored in Application Support (excluded from backup), runs fully
+on-device and offline afterwards, and can be deleted from the same sheet
+("Remove download"). No text or audio leaves the device. With the neural
+voice, highlighting follows sentence by sentence rather than word by
+word.
+
 NO ACCOUNT SYSTEM (Guideline 5.1.1(v))
 The app has no account system — no sign-up, no login, no username or
 password. User data lives on-device and in the user's private iCloud
@@ -198,8 +213,9 @@ BookApp is not a generic summary catalogue. It is a full reading
 environment with capabilities not offered by apps such as Blinkist or
 Headway:
   - Import and read the user's own EPUB and PDF files.
-  - Word-level highlighting synced to on-device text-to-speech.
-  - Spaced-repetition review built from extracted learnings and cards.
+  - Word-level highlighting synced to on-device text-to-speech, with an
+    optional downloadable neural voice that also runs fully on-device.
+  - A speed-reading mode from 150 to 1,200 wpm.
   - On-device AI transformations (compress / expand / re-style) that run
     locally on supported hardware with no cloud round-trip.
 

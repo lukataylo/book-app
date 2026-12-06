@@ -88,25 +88,8 @@
                 <string>com.adobe.pdf</string>
             </array>
         </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Mobipocket Book</string>
-            <key>CFBundleTypeRole</key>
-            <string>Viewer</string>
-            <key>LSHandlerRank</key>
-            <string>Alternate</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>com.amazon.mobi8-ebook</string>
-                <string>com.amazon.mobipocket-ebook</string>
-            </array>
-        </dict>
     </array>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
-    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-    <string>BookApp adds your book action-plan sessions to your calendar. It never reads your existing events.</string>
-    <key>NSRemindersFullAccessUsageDescription</key>
-    <string>BookApp adds your book action-plan to-dos to Reminders so you can follow the plan.</string>
 </dict>
 </plist>

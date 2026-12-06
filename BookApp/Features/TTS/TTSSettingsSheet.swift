@@ -19,6 +19,8 @@ struct TTSSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings: TTSSettings?
     @State private var engine = TTSEngine.shared
+    @State private var neural = NeuralVoiceService.shared
+    @State private var confirmRemoveNeural = false
     @State private var voices: [VoiceDescriptor] = []
     @State private var voicesLoaded: Bool = false
     @State private var persistTask: Task<Void, Never>?
@@ -47,6 +49,7 @@ struct TTSSettingsSheet: View {
     private var content: some View {
         if let settings {
             Form {
+                neuralSection(settings: settings)
                 voiceSection(settings: settings)
                 speedSection(settings: settings)
                 highlightSection(settings: settings)
@@ -59,9 +62,114 @@ struct TTSSettingsSheet: View {
         }
     }
 
+    // MARK: - Neural voice
+
+    /// The on-device neural voice: a one-time download, then fully local.
+    /// The toggle only appears once the model is ready, so "on" always
+    /// means it will actually be used.
+    @ViewBuilder
+    private func neuralSection(settings: TTSSettings) -> some View {
+        Section {
+            switch neural.status {
+            case .unavailable:
+                EmptyView()
+            case .notInstalled:
+                Button {
+                    Task {
+                        await neural.install()
+                        // Opt in automatically: the user just asked for it.
+                        if neural.isReady {
+                            settings.useNeuralVoice = true
+                            persist()
+                            engine.applyLiveSettingChange()
+                        }
+                    }
+                } label: {
+                    Label("Download neural voice (\(NeuralVoiceService.downloadSizeLabel))", systemImage: "arrow.down.circle")
+                }
+            case .downloading(let fraction):
+                VStack(alignment: .leading, spacing: 8) {
+                    ProgressView(value: fraction)
+                    Text("Downloading… \(Int(fraction * 100))%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+                Button("Cancel download", role: .cancel) { neural.remove() }
+            case .loading:
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Preparing the voice…").foregroundStyle(.secondary)
+                }
+            case .installed, .ready:
+                Toggle("Use neural voice", isOn: Binding(
+                    get: { settings.useNeuralVoice },
+                    set: {
+                        settings.useNeuralVoice = $0
+                        persist()
+                        engine.applyLiveSettingChange()
+                    }
+                ))
+                if settings.useNeuralVoice {
+                    Picker("Voice", selection: Binding(
+                        get: { neural.voices.contains(settings.neuralVoiceID) ? settings.neuralVoiceID : (neural.voices.first ?? settings.neuralVoiceID) },
+                        set: {
+                            settings.neuralVoiceID = $0
+                            persist()
+                            engine.applyLiveSettingChange()
+                        }
+                    )) {
+                        ForEach(neural.voices, id: \.self) { id in
+                            Text(NeuralSpeech.voiceLabel(id)).tag(id)
+                        }
+                    }
+                }
+                Button("Remove download", role: .destructive) {
+                    confirmRemoveNeural = true
+                }
+            case .failed(let message):
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button("Try again") {
+                    Task {
+                        if NeuralVoiceService.isInstalled {
+                            await neural.ensureLoaded(retry: true)
+                        } else {
+                            await neural.install()
+                        }
+                    }
+                }
+                if NeuralVoiceService.isInstalled {
+                    Button("Remove download", role: .destructive) { confirmRemoveNeural = true }
+                }
+            }
+        } header: {
+            if neural.status != .unavailable { Text("Neural voice") }
+        } footer: {
+            if neural.status != .unavailable {
+                Text("A natural-sounding voice that runs entirely on this device. One download, then it works offline and nothing you read is sent anywhere. Highlights follow sentence by sentence.")
+            }
+        }
+        .confirmationDialog("Remove the neural voice?", isPresented: $confirmRemoveNeural, titleVisibility: .visible) {
+            Button("Remove download", role: .destructive) {
+                if settings.useNeuralVoice {
+                    settings.useNeuralVoice = false
+                    persist()
+                    engine.applyLiveSettingChange()
+                }
+                neural.remove()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Listen goes back to the system voice. You can download it again any time.")
+        }
+    }
+
     @ViewBuilder
     private func voiceSection(settings: TTSSettings) -> some View {
-        Section("Voice") {
+        Section("System voice") {
             Picker("Voice", selection: Binding(
                 get: { settings.voiceIdentifier },
                 set: { settings.voiceIdentifier = $0; persist() }
@@ -96,22 +204,26 @@ struct TTSSettingsSheet: View {
                 Text(String(format: "%.2f", settings.rate))
                     .monospacedDigit()
             }
-            HStack {
-                Text("Pitch")
-                Slider(
-                    value: Binding(
-                        get: { settings.pitch },
-                        set: { settings.pitch = $0; persist() }
-                    ),
-                    in: 0.5...2.0
-                )
-                Text(String(format: "%.2f", settings.pitch))
-                    .monospacedDigit()
+            // Pitch and punctuation pauses are system-voice controls; the
+            // neural voice has its own prosody.
+            if !(settings.useNeuralVoice && neural.isUsable) {
+                HStack {
+                    Text("Pitch")
+                    Slider(
+                        value: Binding(
+                            get: { settings.pitch },
+                            set: { settings.pitch = $0; persist() }
+                        ),
+                        in: 0.5...2.0
+                    )
+                    Text(String(format: "%.2f", settings.pitch))
+                        .monospacedDigit()
+                }
+                Toggle("Pause at punctuation", isOn: Binding(
+                    get: { settings.pauseAtPunctuation },
+                    set: { settings.pauseAtPunctuation = $0; persist() }
+                ))
             }
-            Toggle("Pause at punctuation", isOn: Binding(
-                get: { settings.pauseAtPunctuation },
-                set: { settings.pauseAtPunctuation = $0; persist() }
-            ))
         }
     }
 

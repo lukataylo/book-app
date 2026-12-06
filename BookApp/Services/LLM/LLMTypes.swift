@@ -2,17 +2,11 @@ import Foundation
 
 enum LLMTask: Sendable {
     case categoryTagging
-    case keyLearningsExtraction
-    case knowledgeCards
-    case actionPlan
-    case quizGeneration
     case shortSummary
     case compression(targetRatio: Double)
     case expansion(targetRatio: Double)
     case styleTransfer(reference: String)
     case themeOmission(themes: [String])
-    case combined(style: String?, themes: [String], targetRatio: Double?)
-    case chatWithBook(question: String)
 }
 
 enum LLMProviderID: String, Sendable, Codable {
@@ -99,6 +93,9 @@ enum LLMError: Error, LocalizedError {
     case decodingFailed(String)
     case http(Int, String)
     case cancelled
+    /// A cloud model could have handled the request, but the user hasn't
+    /// yet agreed to send content to Anthropic. The UI asks, then retries.
+    case consentRequired
 
     var errorDescription: String? {
         switch self {
@@ -109,6 +106,7 @@ enum LLMError: Error, LocalizedError {
         case .decodingFailed(let m):      return "Couldn't decode the model's response: \(m)"
         case .http(let code, let body):   return "HTTP \(code): \(body)"
         case .cancelled:                  return "Request cancelled."
+        case .consentRequired:            return "This needs a cloud model. Allow sending this book to Anthropic to continue."
         }
     }
 }

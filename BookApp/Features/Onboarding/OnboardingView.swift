@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// First-launch walkthrough. Shown by `BookAppApp` when
-/// `UserDefaults["Onboarding.completed-v1"]` is false. Four swipeable panels
-/// covering: import → AI elastic length / style → spaced-repetition review →
-/// audio + speed reading.
+/// `UserDefaults["Onboarding.completed-v1"]` is false. Three swipeable panels
+/// covering: import → AI elastic length / style → audio + speed reading.
 /// Dismissing the last panel writes the flag so it never appears again on
 /// this device. (Restoring iCloud state on a fresh install can re-trigger
 /// this — that's intentional, since the app's affordances change enough
@@ -23,7 +22,7 @@ struct OnboardingView: View {
         Panel(
             symbol: "books.vertical.fill",
             title: "Your library, your way",
-            blurb: "Drop in EPUBs, PDFs, even MOBI. They're auto-tagged and shelved by category, ready to read."
+            blurb: "Drop in EPUBs and PDFs. They're auto-tagged and shelved by category, ready to read."
         ),
         Panel(
             symbol: "wand.and.stars",
@@ -31,14 +30,9 @@ struct OnboardingView: View {
             blurb: "Compress a 400-page book to 20, or expand five pages to fifty. On-device AI handles short transforms on the latest iPhones; add your own Anthropic key for the rest."
         ),
         Panel(
-            symbol: "brain.head.profile",
-            title: "Remember what you read",
-            blurb: "Turn the ideas you keep into spaced-repetition cards. A quick daily review brings each one back right before you'd forget it."
-        ),
-        Panel(
             symbol: "headphones",
             title: "Listen or speed-read",
-            blurb: "Tap Listen for word-synced narration with lock-screen controls, or Speed for a focus mode you can run up to 1000 wpm. Both inherit your reader's font and theme."
+            blurb: "Tap Listen for word-synced narration with lock-screen controls, or Speed for a focus mode you can run up to 1,200 wpm. Both inherit your reader's font and theme."
         )
     ]
 

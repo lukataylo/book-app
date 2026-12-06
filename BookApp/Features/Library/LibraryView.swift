@@ -126,7 +126,7 @@ struct LibraryView: View {
                 }
                 Button("Cancel", role: .cancel) { deleteCandidate = nil }
             } message: {
-                Text("\(deleteCandidate?.title ?? "This book") and its variants, learnings, and highlights will be removed from this device.")
+                Text("\(deleteCandidate?.title ?? "This book") and its versions and highlights will be removed from this device.")
             }
             .sheet(item: $editingBook) { book in
                 EditBookMetadataSheet(book: book)
@@ -247,7 +247,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Theme.Palette.textSecondary)
-            TextField("Search books, themes, learnings…", text: $searchText)
+            TextField("Search books and themes…", text: $searchText)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 .submitLabel(.done)
@@ -331,7 +331,7 @@ struct LibraryView: View {
             Text("Your shelf is empty")
                 .font(.system(.title2, design: .serif, weight: .semibold))
                 .foregroundStyle(Theme.Palette.textPrimary)
-            Text("Import an epub, pdf, or mobi to get started.")
+            Text("Import an EPUB or PDF to get started.")
                 .font(.system(.subheadline))
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)

@@ -5,8 +5,8 @@ import SwiftData
 /// in …") — the Read tab's summary-first content.
 ///
 /// `BookApp/Resources/SummaryPacks/<slug>.json` contains, per title: catalog
-/// metadata, the legally-safe summary text, curated key learnings, a deck of
-/// knowledge cards (Remember tab) and a 14-day action plan (Act tab).
+/// metadata, the legally-safe summary text and an optional short "quick
+/// take". Other keys in the JSON are ignored.
 ///
 /// Unlike `SeedBooksLoader` there is no EPUB to import: the summary IS the
 /// content, stored as the book's `.original` variant so the reader, TTS,
@@ -143,45 +143,6 @@ enum SummaryPackLoader {
             insertQuickTake(gist, attribution: pack.attribution, book: book, context: context)
         }
 
-        // Curated learnings — mirrored as Annotations so the highlights
-        // gallery is populated, matching SeedBooksLoader's behaviour.
-        let palette: [AnnotationColor] = [.yellow, .blue, .pink, .green, .purple]
-        for (idx, entry) in pack.learnings.enumerated() {
-            let learning = KeyLearning(book: book, text: entry.text, chapterRef: entry.chapter)
-            context.insert(learning)
-            let annotation = Annotation(
-                book: book,
-                variantID: nil,
-                quotedText: entry.text,
-                note: entry.chapter,
-                color: palette[idx % palette.count]
-            )
-            context.insert(annotation)
-        }
-
-        for (idx, card) in pack.cards.enumerated() {
-            context.insert(KnowledgeCard(
-                book: book,
-                title: card.title,
-                body: card.body,
-                category: card.category,
-                order: idx,
-                source: "seed"
-            ))
-        }
-
-        for (idx, action) in pack.actions.enumerated() {
-            context.insert(ActionItem(
-                book: book,
-                title: action.title,
-                detail: action.detail,
-                kind: ActionKind(rawValue: action.kind) ?? .task,
-                dayOffset: action.day,
-                durationMinutes: action.durationMinutes,
-                order: idx
-            ))
-        }
-
         do {
             try context.save()
             return true
@@ -234,26 +195,4 @@ struct SummaryPack: Decodable, Sendable {
     /// ~3-minute "quick take" gist — the catalog's short length tier.
     /// Optional so a pack without one still decodes.
     let summaryShort: String?
-    let learnings: [PackLearning]
-    let cards: [PackCard]
-    let actions: [PackAction]
-
-    struct PackLearning: Decodable, Sendable {
-        let text: String
-        let chapter: String
-    }
-
-    struct PackCard: Decodable, Sendable {
-        let title: String
-        let body: String
-        let category: String
-    }
-
-    struct PackAction: Decodable, Sendable {
-        let title: String
-        let detail: String
-        let kind: String
-        let day: Int
-        let durationMinutes: Int
-    }
 }

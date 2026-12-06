@@ -10,7 +10,7 @@ Everything you need from a fresh checkout to running on a real device.
   sync, and distributing to other people.
 - An [Anthropic API key](https://console.anthropic.com/) for cloud
   transformations. The on-device features (reader, TTS, speed reading,
-  key-learnings extraction on Apple Intelligence devices) work without one.
+  tagging on Apple Intelligence devices) work without one.
 
 ## One-time setup
 
@@ -19,7 +19,7 @@ Everything you need from a fresh checkout to running on a real device.
 brew install xcodegen
 
 # 2. Generate the Xcode project.
-cd /Users/lukadadiani/Documents/book-app
+cd book-app
 xcodegen generate
 
 # 3. Open in Xcode.
@@ -36,30 +36,36 @@ In Xcode:
    - **iCloud** with **CloudKit** and **iCloud Documents** turned on
    - **Background Modes** with **Audio, AirPlay, and Picture in Picture**
 4. Add an iCloud container under the iCloud capability —
-   `iCloud.<your-bundle-id>` — and update `project.yml` and `Info.plist`
-   to match if you changed the bundle id.
+   `iCloud.<your-bundle-id>` — and, if you changed the bundle id, update
+   the container id to match in `Info.plist`, `BookApp.entitlements`,
+   `ModelContainer+BookApp.swift` and `BookStore.swift`.
 
 ## First launch
 
 1. Build and run on **iPhone 17 Pro** simulator (default scheme) or a real
    device.
-2. The Library home is empty. Tap the orange **+** in the top right (or
-   the **Import a book** button on the empty state).
+2. The Library home shows the 80 bundled summaries. To add your own
+   book, tap the **+** in the top right.
 3. Pick an EPUB or PDF from iCloud Drive. Try a Project Gutenberg book if
    you don't have one to hand:
    <https://www.gutenberg.org/cache/epub/1342/pg1342.epub>
    (Pride and Prejudice).
 4. The book appears in your shelf. Auto-tagging runs in the background;
    categories appear within a second or two on Apple Intelligence devices.
-5. Tap the book to open the reader. Use the bottom-bar buttons:
+5. Tap the book to open the reader. The bottom bar switches between
+   three modes:
    - **Read** — current view.
+   - **Speed** — paragraph and word highlighting that auto-advances at
+     150–1,200 wpm.
    - **Listen** — TTS with word-level highlighting.
-   - **Speed** — three speed-reading modes.
-   - **Theme** — font / margin / theme.
-   - **AI** — Transformation Studio.
+
+   Reader settings (font / margin / theme) and the Transform screen are
+   reached from the reader as well.
 6. To run a cloud transformation, open *Settings → AI* and paste your
    Anthropic API key. It's stored in the iOS Keychain; nothing is written
-   to disk in plain text and nothing is committed to git.
+   to disk in plain text and nothing is committed to git. The first
+   cloud run shows a one-time consent prompt before any text is sent to
+   Anthropic.
 
 ## Regenerating the icon
 
@@ -73,19 +79,14 @@ Edit the script if you want to adjust the palette or the mark.
 
 The app tries Apple Foundation Models first
 (`SystemLanguageModel.default.availability == .available`). If that's not
-available — older iPhones, Intel Macs — the router falls back to MLX-Swift
-if you've opted into it.
+available — older iPhones, devices before iOS 26 — there is no other
+on-device model. (An `MLXSwift` package entry is commented out in
+`project.yml`, but no code uses it.)
 
-To opt in:
-
-1. Run `xcodebuild -downloadComponent MetalToolchain` once.
-2. Uncomment the `MLXSwift` package + dependency in `project.yml`.
-3. Re-run `xcodegen generate`.
-
-Without MLX and without Apple Foundation Models, every task that the
-router would have routed locally falls through to the cloud (Claude). It
-still works; you'll just see slightly higher cloud cost on the things
-that would normally have been free.
+Without Apple Foundation Models, every task falls through to the cloud
+(Claude), which needs an API key and the user's one-time consent. Without
+those, transformations and auto-tagging are simply unavailable; reading,
+listening and speed mode still work.
 
 ## Tests
 
@@ -96,7 +97,8 @@ xcodebuild test \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
 
-There are unit tests for the chunker and prompt templates. Test target
+There are unit tests for the chunker, prompt templates, summary packs,
+reader resume, TTS engine and widget snapshot, among others. Test target
 uses Swift Testing (the modern `@Test` macros, not XCTest).
 
 ## Troubleshooting

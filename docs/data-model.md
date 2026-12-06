@@ -19,10 +19,10 @@ application layer using UUIDs.
         ┌──────────────┬────────┼─────────┬───────────────┐
         ▼              ▼        ▼         ▼               ▼
   ┌──────────┐  ┌────────────┐ ...   ┌─────────────┐  ┌───────────┐
-  │BookVariant│  │KeyLearning │       │ Annotation  │  │ReadingProg│
-  │ kind      │  │ text       │       │ locator     │  │ percent   │
-  │ contentTxt│  │ chapterRef │       │ note, color │  │ locator   │
-  │ targetPgs │  │ starred    │       │ quotedText  │  │           │
+  │BookVariant│  │ Bookmark   │       │ Annotation  │  │ReadingProg│
+  │ kind      │  │ paragraph  │       │ locator     │  │ percent   │
+  │ contentTxt│  │ label      │       │ note, color │  │ locator   │
+  │ targetPgs │  │ snippet    │       │ quotedText  │  │           │
   │ style     │  │            │       │             │  │           │
   │ omitted   │  │            │       │             │  │           │
   │ cost      │  │            │       │             │  │           │
@@ -66,15 +66,6 @@ generated on demand.
 | modelUsed | String | Claude / Apple FM |
 | inputTokens, outputTokens, cachedInputTokens, costUSD | Int / Double | recorded from the API response so monthly spend in Settings is exact, not estimated |
 
-### `KeyLearning`
-
-| field | type | notes |
-|---|---|---|
-| text | String | one or two sentences |
-| chapterRef | String | optional source chapter |
-| starred | Bool | user's pin |
-| userEdited | Bool | did the user touch this since auto-extraction? |
-
 ### `Annotation`
 
 | field | type |
@@ -93,11 +84,27 @@ generated on demand.
 | percent | 0–1 |
 | currentPage, totalPages | Int |
 
+### `Bookmark`
+
+| field | type | notes |
+|---|---|---|
+| variantID | UUID? | which variant |
+| paragraphIndex | Int | bookmarked paragraph |
+| label | String | optional user label; UI falls back to the paragraph's first sentence |
+| snippet | String | paragraph excerpt captured at bookmark time |
+| createdAt | Date | sort key |
+
 ### Settings models
 
 `ReaderSettings`, `TTSSettings`, `SpeedReaderSettings` are de-facto
 singletons. Each has one row per user, synced through CloudKit so your
 typography preferences follow you across devices.
+
+`TTSSettings` also carries `useNeuralVoice` (Bool, default false) and
+`neuralVoiceID` (String, default `"af_heart"`) for the optional on-device
+neural voice. The downloaded model itself is not in SwiftData or iCloud —
+it lives in Application Support on each device, so the flag is ignored
+(system voice is used) on a device that hasn't downloaded it.
 
 ## Why no unique constraints
 

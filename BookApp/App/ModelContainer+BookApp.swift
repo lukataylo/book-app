@@ -9,18 +9,12 @@ extension ModelContainer {
         let schema = Schema([
             Book.self,
             BookVariant.self,
-            KeyLearning.self,
-            KnowledgeCard.self,
-            ActionItem.self,
             Annotation.self,
             ReadingProgress.self,
             Bookmark.self,
             ReaderSettings.self,
             TTSSettings.self,
-            SpeedReaderSettings.self,
-            ReviewSession.self,
-            ReviewLog.self,
-            StreakState.self
+            SpeedReaderSettings.self
         ])
         // CloudKit + simulator without code signing → instant SIGTRAP in
         // `[PFCloudKitContainerProvider containerWithIdentifier:options:]`
@@ -44,16 +38,33 @@ extension ModelContainer {
         return try ModelContainer(for: schema, configurations: [config])
     }
 
+    /// On-disk container without iCloud sync — same store file as
+    /// `bookApp()`. Used when the CloudKit-backed container can't be
+    /// opened (no iCloud account, entitlement problem), so the library
+    /// still persists on this device instead of living in memory.
+    static func bookAppLocal() throws -> ModelContainer {
+        let schema = Schema([
+            Book.self, BookVariant.self,
+            Annotation.self, ReadingProgress.self, Bookmark.self,
+            ReaderSettings.self, TTSSettings.self, SpeedReaderSettings.self
+        ])
+        let config = ModelConfiguration(
+            "BookAppStore",
+            schema: schema,
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .none
+        )
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
     /// In-memory container for previews + tests + simulator fallback.
     /// Returns `nil` on the rare schema-load failure so callers can handle it
     /// without crashing the app or test runner.
     static func bookAppPreview() throws -> ModelContainer {
         let schema = Schema([
-            Book.self, BookVariant.self, KeyLearning.self,
-            KnowledgeCard.self, ActionItem.self,
+            Book.self, BookVariant.self,
             Annotation.self, ReadingProgress.self, Bookmark.self,
-            ReaderSettings.self, TTSSettings.self, SpeedReaderSettings.self,
-            ReviewSession.self, ReviewLog.self, StreakState.self
+            ReaderSettings.self, TTSSettings.self, SpeedReaderSettings.self
         ])
         // CloudKit explicitly off for in-memory: avoids the unique-constraint
         // validation path that otherwise rejects this configuration.

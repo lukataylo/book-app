@@ -4,7 +4,7 @@ import SwiftData
 enum BookFormat: String, Codable, CaseIterable, Sendable {
     case epub
     case pdf
-    case mobi
+    case mobi      // never produced; kept so old stored values still decode
     case unknown
 }
 
@@ -54,9 +54,6 @@ final class Book {
     @Relationship(deleteRule: .cascade, inverse: \BookVariant.book)
     var variants: [BookVariant]? = []
 
-    @Relationship(deleteRule: .cascade, inverse: \KeyLearning.book)
-    var keyLearnings: [KeyLearning]? = []
-
     @Relationship(deleteRule: .cascade, inverse: \Annotation.book)
     var annotations: [Annotation]? = []
 
@@ -65,12 +62,6 @@ final class Book {
 
     @Relationship(deleteRule: .cascade, inverse: \Bookmark.book)
     var bookmarks: [Bookmark]? = []
-
-    @Relationship(deleteRule: .cascade, inverse: \KnowledgeCard.book)
-    var knowledgeCards: [KnowledgeCard]? = []
-
-    @Relationship(deleteRule: .cascade, inverse: \ActionItem.book)
-    var actionItems: [ActionItem]? = []
 
     init(
         id: UUID = UUID(),

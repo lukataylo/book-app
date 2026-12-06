@@ -2,15 +2,10 @@ import Foundation
 import Testing
 @testable import BookApp
 
-/// Validates every bundled summary pack — the seed content for the
-/// Read / Remember / Act experience. Catches malformed JSON, schema drift,
-/// and content-rule violations (missing attribution, empty decks/plans)
-/// before they ship.
+/// Validates every bundled summary pack — the library's seed content.
+/// Catches malformed JSON, schema drift, and content-rule violations
+/// (missing attribution, thin summaries) before they ship.
 struct SummaryPackTests {
-
-    private static let allowedCardCategories: Set<String> = [
-        "Principle", "Mental Model", "Habit", "Insight", "Warning", "Practice"
-    ]
 
     private func loadPacks() throws -> [SummaryPack] {
         // Hosted unit tests: Bundle.main is the app bundle, where the
@@ -65,45 +60,9 @@ struct SummaryPackTests {
             let gistWords = gist.split(whereSeparator: { $0.isWhitespace }).count
             #expect(gistWords >= 200 && gistWords <= 450, "\(pack.slug): quick take out of range (\(gistWords) words)")
             #expect(!gist.contains("# "), "\(pack.slug): quick take must be plain paragraphs")
-            #expect(pack.learnings.count >= 8, "\(pack.slug): needs ≥ 8 learnings")
             #expect(pack.readMinutes > 0)
             #expect(!pack.categories.isEmpty)
             #expect(!pack.themes.isEmpty)
-        }
-    }
-
-    @Test
-    func everyPackHasAValidCardDeck() throws {
-        for pack in try loadPacks() {
-            #expect(pack.cards.count >= 8, "\(pack.slug): needs ≥ 8 cards")
-            for card in pack.cards {
-                #expect(!card.title.isEmpty)
-                #expect(!card.body.isEmpty)
-                #expect(Self.allowedCardCategories.contains(card.category),
-                        "\(pack.slug): unknown card category \(card.category)")
-            }
-        }
-    }
-
-    @Test
-    func everyPackHasAValidActionPlan() throws {
-        for pack in try loadPacks() {
-            #expect(pack.actions.count >= 8, "\(pack.slug): needs ≥ 8 plan steps")
-            var lastDay = 0
-            for action in pack.actions {
-                #expect(!action.title.isEmpty)
-                #expect(action.day >= 1 && action.day <= 14, "\(pack.slug): day out of range")
-                #expect(action.day >= lastDay, "\(pack.slug): days must be ascending")
-                lastDay = action.day
-                let kind = ActionKind(rawValue: action.kind)
-                #expect(kind != nil, "\(pack.slug): unknown action kind \(action.kind)")
-                if kind == .event {
-                    #expect(action.durationMinutes > 0, "\(pack.slug): events need a duration")
-                }
-            }
-            let kinds = Set(pack.actions.map(\.kind))
-            #expect(kinds.contains("task") && kinds.contains("event"),
-                    "\(pack.slug): plan should mix tasks and events")
         }
     }
 }

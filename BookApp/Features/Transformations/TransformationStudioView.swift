@@ -723,6 +723,11 @@ struct TransformationStudioView: View {
         } catch is CancellationError {
             errorText = nil
             progress = nil
+        } catch LLMError.consentRequired {
+            // On-device couldn't serve this run and cloud is the fallback:
+            // ask before anything is sent. "Allow" starts the run again.
+            progress = nil
+            showCloudConsent = true
         } catch {
             errorText = error.localizedDescription
         }
