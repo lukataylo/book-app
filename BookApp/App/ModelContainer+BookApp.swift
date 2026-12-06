@@ -19,8 +19,9 @@ extension ModelContainer {
         // CloudKit + simulator without code signing → instant SIGTRAP in
         // `[PFCloudKitContainerProvider containerWithIdentifier:options:]`
         // because the entitlement isn't applied. Disk-only on simulator,
-        // CloudKit-private on real devices.
-        #if targetEnvironment(simulator)
+        // CloudKit-private on real devices. `LOCAL_STORE_ONLY` is for
+        // device builds signed without the iCloud entitlement.
+        #if targetEnvironment(simulator) || LOCAL_STORE_ONLY
         let config = ModelConfiguration(
             "BookAppStore",
             schema: schema,
