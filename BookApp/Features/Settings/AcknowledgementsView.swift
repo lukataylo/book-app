@@ -11,7 +11,7 @@ struct AcknowledgementsView: View {
                     .font(.callout)
             }
 
-            Section("Open source") {
+            Section {
                 license("Readium Swift Toolkit", "BSD-3-Clause")
                 license("Kokoro-82M voice model (hexgrad)", "Apache-2.0")
                 license("speech-swift (soniqo)", "Apache-2.0")
@@ -20,9 +20,10 @@ struct AcknowledgementsView: View {
                 license("CryptoSwift", "Attribution")
                 license("ZIPFoundation", "MIT")
                 license("GCDWebServer", "BSD-3-Clause")
+            } header: {
+                Text("Open source")
+            } footer: {
                 Text("Full license texts are available in each project's repository.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Acknowledgements")
@@ -30,13 +31,7 @@ struct AcknowledgementsView: View {
     }
 
     private func license(_ name: String, _ license: String) -> some View {
-        HStack {
-            Text(name)
-            Spacer()
-            Text(license)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        LabeledContent(name, value: license)
     }
 }
 

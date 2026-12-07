@@ -13,15 +13,17 @@ struct GlassShelf: View {
     var onLongPress: ((Book, BookCardAction) -> Void)?
     var onSeeAll: (() -> Void)?
 
-    private let coverWidth: CGFloat = 108
+    /// Three covers and the edge of a fourth fit a phone's width, so the
+    /// row reads as scrollable.
+    private let coverWidth: CGFloat = 104
     /// How far the glass rises over the bottom of the covers.
-    private let overlap: CGFloat = 40
-    private let labelHeight: CGFloat = 44
+    private let overlap: CGFloat = 28
+    @ScaledMetric(relativeTo: .caption) private var labelHeight: CGFloat = 44
 
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .bottom, spacing: 14) {
+                LazyHStack(alignment: .bottom, spacing: 12) {
                     ForEach(books) { book in
                         Button { onSelect(book) } label: {
                             BookCardView(book: book, width: coverWidth, showsTitle: false,
@@ -40,9 +42,9 @@ struct GlassShelf: View {
                         }
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.l + 12)
+                .padding(.horizontal, Theme.Spacing.m + 12)
                 .padding(.top, 12)                       // room for the cover shadow
-                .padding(.bottom, labelHeight + 10)      // covers stand just above the label
+                .padding(.bottom, labelHeight + 6)       // covers stand just above the label
             }
 
             tray
@@ -56,25 +58,26 @@ struct GlassShelf: View {
             Color.clear
                 .frame(height: overlap + labelHeight)
                 .frame(maxWidth: .infinity)
-                .tintedGlass(tint)
+                .tintedGlass(tint, cornerRadius: 24, strength: 0.42)
                 .overlay(alignment: .bottom) {
                     // Saturated lip along the base of the tray.
-                    Capsule().fill(tint).frame(height: 3).padding(.horizontal, 22)
+                    Capsule().fill(tint).frame(height: 3).padding(.horizontal, 26)
                 }
                 .allowsHitTesting(false)
 
             Button { onSeeAll?() } label: {
                 HStack(spacing: 6) {
                     Text(title).eyebrow()
+                        .lineLimit(1)
                     Spacer()
                     Text("\(books.count)")
-                        .font(.system(.footnote, weight: .semibold))
+                        .font(.system(.footnote, weight: .bold))
                         .monospacedDigit()
                     Image(systemName: "chevron.right")
                         .font(.system(.caption2, weight: .bold))
                 }
                 .foregroundStyle(Theme.Palette.textPrimary)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 22)
                 .frame(height: labelHeight)
                 .contentShape(Rectangle())
             }
@@ -96,7 +99,7 @@ struct CategoryShelfView: View {
     var body: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.m)],
+                columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.m, alignment: .top)],
                 alignment: .leading,
                 spacing: Theme.Spacing.l
             ) {

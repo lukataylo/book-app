@@ -22,6 +22,7 @@ struct BookDetailView: View {
         case transform(UUID)            // source variant id
     }
     @State private var route: Destination?
+    /// Reading progress of the variant the main button opens.
     @State private var originalProgress: Double = 0
     /// Which length the main button opens: the full summary or the quick take.
     @State private var readsQuickTake = false
@@ -41,11 +42,13 @@ struct BookDetailView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 hero
                 titleBlock
-                actionRow
-                if quickTake != nil { lengthPicker }
+                VStack(spacing: Theme.Spacing.s) {
+                    actionRow
+                    if quickTake != nil { lengthPicker }
+                }
                 statTiles
                 remixSection
-                if book.isSummaryEdition, !book.sourceAttribution.isEmpty {
+                if book.isSummaryEdition {
                     attributionFooter
                 }
             }
@@ -74,11 +77,14 @@ struct BookDetailView: View {
                 }
             }
         }
-        .task {
-            if let original = book.originalVariant {
-                originalProgress = currentProgress(for: original)
-            }
-        }
+        // Runs on first appearance and again when coming back from the
+        // reader, so the button and the Read tile never show stale progress.
+        .onAppear { refreshProgress() }
+        .onChange(of: readsQuickTake) { _, _ in refreshProgress() }
+    }
+
+    private func refreshProgress() {
+        originalProgress = primaryVariant.map(currentProgress(for:)) ?? 0
     }
 
     // MARK: - Hero
@@ -86,18 +92,21 @@ struct BookDetailView: View {
     private var hero: some View {
         BookCoverView(book: book)
             .frame(width: 176, height: 264)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.28), radius: 22, x: 0, y: 16)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 14)
+            .background {
+                // The cover's own colours, blurred into a halo — so the
+                // glow always belongs to the jacket in front of it.
+                BookCoverView(book: book)
+                    .frame(width: 176, height: 264)
+                    .scaleEffect(1.15)
+                    .blur(radius: 56)
+                    .opacity(0.42)
+                    .offset(y: 18)
+            }
             .frame(maxWidth: .infinity)
             .padding(.top, Theme.Spacing.s)
-            .padding(.bottom, Theme.Spacing.m)
-            .background {
-                // A soft wash of the shelf colour behind the cover.
-                Circle()
-                    .fill(tint.opacity(0.28))
-                    .frame(width: 300, height: 300)
-                    .blur(radius: 70)
-            }
+            .padding(.bottom, Theme.Spacing.s)
     }
 
     private var titleBlock: some View {
@@ -106,34 +115,40 @@ struct BookDetailView: View {
                 Text(Self.shortTitle(book))
                     .font(.system(.largeTitle, design: .serif, weight: .bold))
                     .foregroundStyle(Theme.Palette.textPrimary)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text(book.isSummaryEdition
-                     ? "The big ideas in the book by \(book.author)"
-                     : book.author)
-                    .font(.system(.body))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(chips, id: \.self) { chip in
-                        Text(chip).eyebrow()
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(Theme.Palette.divider, lineWidth: 1)
-                            )
-                    }
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(.body))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if book.isSummaryEdition {
-                Label("Independent summary · not affiliated with the author or publisher", systemImage: "info.circle")
-                    .font(.system(.caption2, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
+            if !chips.isEmpty {
+                ChipFlowLayout(spacing: 8) {
+                    ForEach(chips, id: \.self) { chip in
+                        Text(chip).eyebrow()
+                            .lineLimit(1)
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Theme.Palette.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.Palette.divider, lineWidth: 1))
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var subtitle: String {
+        if book.isSummaryEdition {
+            return book.author.isEmpty ? "The big ideas in the book" : "The big ideas in the book by \(book.author)"
+        }
+        return book.author
     }
 
     private var chips: [String] {
@@ -144,7 +159,7 @@ struct BookDetailView: View {
             out.append("\(book.totalPagesEstimate) pages")
         }
         out.append(contentsOf: book.categoryTags.prefix(2))
-        out.append(contentsOf: book.detectedThemes.prefix(2))
+        if let theme = book.detectedThemes.first { out.append(theme) }
         return out
     }
 
@@ -159,9 +174,21 @@ struct BookDetailView: View {
         readsQuickTake ? (quickTake ?? book.originalVariant) : book.originalVariant
     }
 
-    private var minutesLeft: Int {
-        Int((Double(book.readMinutesEstimate) * (1 - originalProgress)).rounded(.up))
+    /// Reading time of whatever the main button opens. Zero for imported
+    /// books, which carry no reading-time estimate.
+    private var selectedMinutes: Int {
+        guard book.isSummaryEdition else { return 0 }
+        return readsQuickTake ? Self.quickTakeMinutes : book.readMinutesEstimate
     }
+
+    private static let quickTakeMinutes = 3
+
+    private var minutesLeft: Int {
+        Int((Double(selectedMinutes) * (1 - originalProgress)).rounded(.up))
+    }
+
+    private var hasStarted: Bool { originalProgress > 0.005 }
+    private var hasFinished: Bool { originalProgress > 0.995 }
 
     private var actionRow: some View {
         HStack(spacing: Theme.Spacing.s) {
@@ -170,11 +197,16 @@ struct BookDetailView: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "play.fill").font(.system(.footnote, weight: .bold))
-                    Text(primaryLabel).font(.system(.headline, weight: .bold))
+                    Text(primaryLabel)
+                        .font(.system(.headline, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
+                .padding(.horizontal, Theme.Spacing.m)
                 .foregroundStyle(Theme.Palette.appBackground)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -186,7 +218,8 @@ struct BookDetailView: View {
                         .font(.system(.title3, weight: .semibold))
                         .foregroundStyle(Theme.Palette.textPrimary)
                         .frame(width: 56, height: 56)
-                        .tintedGlass(tint, cornerRadius: 18)
+                        .tintedGlass(tint, cornerRadius: 20, strength: 0.22)
+                        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Listen")
@@ -195,40 +228,72 @@ struct BookDetailView: View {
     }
 
     private var primaryLabel: String {
-        if readsQuickTake { return "Start reading · 3 min" }
-        if originalProgress > 0.005 {
-            return minutesLeft > 0 && book.isSummaryEdition
+        if hasFinished { return "Read again" + (selectedMinutes > 0 ? " · \(selectedMinutes) min" : "") }
+        if hasStarted {
+            return minutesLeft > 0
                 ? "Continue reading · \(minutesLeft) min left"
                 : "Continue reading · \(Int(originalProgress * 100))%"
         }
-        return book.isSummaryEdition && book.readMinutesEstimate > 0
-            ? "Start reading · \(book.readMinutesEstimate) min"
-            : "Start reading"
+        return selectedMinutes > 0 ? "Start reading · \(selectedMinutes) min" : "Start reading"
     }
 
     private var lengthPicker: some View {
         Picker("Length", selection: $readsQuickTake) {
-            Text("Quick take · 3 min").tag(true)
+            Text("Quick take · \(Self.quickTakeMinutes) min").tag(true)
             Text("Full summary · \(book.readMinutesEstimate) min").tag(false)
         }
         .pickerStyle(.segmented)
+        .controlSize(.large)
     }
 
     // MARK: - Three ways through the book
 
+    /// Word count of whatever the main button opens; the Listen and Speed
+    /// times are worked out from it, so they are estimates.
+    private var selectedWords: Int {
+        if book.isSummaryEdition, readsQuickTake { return Self.quickTakeMinutes * 230 }
+        return max(book.totalWordsEstimate, book.readMinutesEstimate * 230)
+    }
+
     private var statTiles: some View {
-        let words = max(book.totalWordsEstimate, book.readMinutesEstimate * 230)
-        let listenMinutes = max(1, Int((Double(words) / 160).rounded()))
-        let speedMinutes = max(1, Int((Double(words) / 350).rounded()))
-        return HStack(spacing: Theme.Spacing.s) {
-            statTile("Read", value: "\(Int(originalProgress * 100))%",
-                     note: originalProgress > 0.005 && book.isSummaryEdition ? "\(minutesLeft) min left" : "Not started",
-                     progress: originalProgress, mode: .read)
-            if book.format != .pdf {
-                statTile("Listen", value: "\(listenMinutes) min", note: "Narrated aloud", progress: nil, mode: .listen)
-                statTile("Speed", value: "\(speedMinutes) min", note: "At 350 wpm", progress: nil, mode: .speed)
+        let words = selectedWords
+        return HStack(alignment: .top, spacing: Theme.Spacing.s) {
+            statTile("Read", value: readValue, note: readNote,
+                     progress: hasStarted ? originalProgress : nil, mode: .read)
+            if book.format != .pdf, words > 0 {
+                statTile("Listen", value: Self.duration(words: words, perMinute: 160),
+                         note: "Read aloud", progress: nil, mode: .listen)
+                statTile("Speed", value: Self.duration(words: words, perMinute: 350),
+                         note: "At 350 wpm", progress: nil, mode: .speed)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Before the first page there is no percentage worth showing, so the
+    /// tile leads with the length instead.
+    private var readValue: String {
+        if hasFinished { return "Done" }
+        if hasStarted { return "\(Int(originalProgress * 100))%" }
+        if selectedMinutes > 0 { return "\(selectedMinutes) min" }
+        if book.totalPagesEstimate > 0 { return "\(book.totalPagesEstimate) pages" }
+        return "New"
+    }
+
+    private var readNote: String {
+        if hasFinished { return "Finished" }
+        if hasStarted {
+            if minutesLeft > 0 { return "\(minutesLeft) min left" }
+            return book.totalPagesEstimate > 0 ? "of \(book.totalPagesEstimate) pages" : "In progress"
+        }
+        return "Not started"
+    }
+
+    private static func duration(words: Int, perMinute: Double) -> String {
+        let minutes = max(1, Int((Double(words) / perMinute).rounded()))
+        if minutes < 60 { return "\(minutes) min" }
+        let h = minutes / 60, m = minutes % 60
+        return m == 0 ? "\(h) hr" : "\(h)h \(m)m"
     }
 
     private func statTile(_ label: String, value: String, note: String, progress: Double?, mode: ReaderMode) -> some View {
@@ -238,25 +303,28 @@ struct BookDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).eyebrow()
                     .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
                 Text(value)
                     .font(.system(.title3, weight: .bold))
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
                 Text(note)
                     .font(.system(.caption))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.7)
                 if let progress {
                     ProgressView(value: min(1, max(0, progress)))
                         .tint(Theme.Palette.textPrimary)
-                        .padding(.top, 2)
+                        .padding(.top, 5)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-            .padding(Theme.Spacing.s + 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -273,16 +341,18 @@ struct BookDetailView: View {
 
     private var remixSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Remixes").eyebrow()
+            Text(remixes.isEmpty ? "Make it yours" : "Your remixes").eyebrow()
                 .foregroundStyle(Theme.Palette.textSecondary)
+                .padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(remixes, id: \.id) { variant in
                     Button { route = .reader(variant.id, .read) } label: {
                         row(title: variant.label.isEmpty ? variant.kind.displayName : variant.label,
-                            subtitle: metadataLine(for: variant))
+                            subtitle: metadataLine(for: variant),
+                            systemImage: "text.book.closed")
                     }
                     .buttonStyle(.plain)
-                    Divider().padding(.leading, Theme.Spacing.m)
+                    Divider().padding(.leading, 68)
                 }
                 Button {
                     if let original = book.originalVariant { route = .transform(original.id) }
@@ -293,18 +363,17 @@ struct BookDetailView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
-    private func row(title: String, subtitle: String, systemImage: String? = nil) -> some View {
+    private func row(title: String, subtitle: String, systemImage: String) -> some View {
         HStack(spacing: Theme.Spacing.m) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(.body, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .frame(width: 28)
-            }
+            Image(systemName: systemImage)
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 36, height: 36)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(.body, weight: .semibold))
@@ -312,10 +381,11 @@ struct BookDetailView: View {
                 Text(subtitle)
                     .font(.system(.footnote))
                     .foregroundStyle(Theme.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.system(.caption, weight: .bold))
+                .font(.system(.footnote, weight: .semibold))
                 .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
         }
         .padding(.horizontal, Theme.Spacing.m)
@@ -336,15 +406,18 @@ struct BookDetailView: View {
     // MARK: - Attribution (summary editions)
 
     private var attributionFooter: some View {
-        Text(book.sourceAttribution)
-            .font(.system(.caption2))
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-                    .stroke(Theme.Palette.divider, lineWidth: 0.5)
-            )
+        Label {
+            Text(book.sourceAttribution.isEmpty
+                 ? "An independent summary. Not affiliated with the author or publisher."
+                 : book.sourceAttribution)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "info.circle")
+        }
+        .font(.system(.caption))
+        .foregroundStyle(Theme.Palette.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Helpers
@@ -356,11 +429,5 @@ struct BookDetailView: View {
             predicate: #Predicate { $0.book?.id == bookID && $0.variantID == variantID }
         )
         return (try? modelContext.fetch(descriptor).first?.percent) ?? 0
-    }
-
-    private func formatWords(_ count: Int) -> String {
-        if count >= 1_000_000 { return "\(count / 1_000_000)M words" }
-        if count >= 1_000 { return "\(count / 1_000)k words" }
-        return "\(count) words"
     }
 }

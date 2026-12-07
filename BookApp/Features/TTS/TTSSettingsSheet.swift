@@ -36,8 +36,9 @@ struct TTSSettingsSheet: View {
         NavigationStack {
             content
                 .navigationTitle("Listen")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
+                    ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                     }
                 }
@@ -190,8 +191,9 @@ struct TTSSettingsSheet: View {
     @ViewBuilder
     private func speedSection(settings: TTSSettings) -> some View {
         Section("Speed") {
-            HStack {
+            HStack(spacing: 12) {
                 Text("Rate")
+                Spacer(minLength: 8)
                 let rateMin = Double(AVSpeechUtteranceMinimumSpeechRate)
                 let rateMax = Double(AVSpeechUtteranceMaximumSpeechRate)
                 Slider(
@@ -201,14 +203,17 @@ struct TTSSettingsSheet: View {
                     ),
                     in: rateMin...rateMax
                 )
+                .frame(maxWidth: 160)
                 Text(String(format: "%.2f", settings.rate))
                     .monospacedDigit()
+                    .frame(width: 44, alignment: .trailing)
             }
             // Pitch and punctuation pauses are system-voice controls; the
             // neural voice has its own prosody.
             if !(settings.useNeuralVoice && neural.isUsable) {
-                HStack {
+                HStack(spacing: 12) {
                     Text("Pitch")
+                    Spacer(minLength: 8)
                     Slider(
                         value: Binding(
                             get: { settings.pitch },
@@ -216,8 +221,10 @@ struct TTSSettingsSheet: View {
                         ),
                         in: 0.5...2.0
                     )
+                    .frame(maxWidth: 160)
                     Text(String(format: "%.2f", settings.pitch))
                         .monospacedDigit()
+                        .frame(width: 44, alignment: .trailing)
                 }
                 Toggle("Pause at punctuation", isOn: Binding(
                     get: { settings.pauseAtPunctuation },
@@ -229,14 +236,10 @@ struct TTSSettingsSheet: View {
 
     @ViewBuilder
     private func highlightSection(settings: TTSSettings) -> some View {
-        Section("Highlight") {
+        Section("Highlight colour") {
             HighlightColorPicker(hex: Binding(
                 get: { settings.highlightColorHex },
                 set: { settings.highlightColorHex = $0; persist() }
-            ))
-            Toggle("Auto-flip page", isOn: Binding(
-                get: { settings.autoPageFlip },
-                set: { settings.autoPageFlip = $0; persist() }
             ))
         }
     }
@@ -278,18 +281,18 @@ struct TTSSettingsSheet: View {
                      ? "Other audio stays playing underneath. TTS won't appear in the lock-screen mini-player."
                      : "TTS takes over playback. Other audio pauses, and you get cover + skip controls on the lock screen.")
             }
-            Section {
-                HStack {
-                    Spacer()
+            // Only when a book is loaded — from the Settings tab there is
+            // nothing to play, and a dead button helps nobody.
+            if engine.hasLoadedContent {
+                Section {
                     Button {
                         engine.isPlaying ? engine.pause() : engine.resume()
                     } label: {
-                        Image(systemName: engine.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 56))
-                            .foregroundStyle(Theme.Palette.accent)
+                        Label(engine.isPlaying ? "Pause" : "Play",
+                              systemImage: engine.isPlaying ? "pause.fill" : "play.fill")
+                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.plain)
-                    Spacer()
+                    .accessibilityIdentifier("listen.sheet.playPause")
                 }
             }
         }
@@ -364,18 +367,27 @@ private struct HighlightColorPicker: View {
     @Binding var hex: String
 
     private let palette = ["#FFE082", "#FFAB91", "#A5D6A7", "#90CAF9", "#CE93D8"]
+    private static let names = ["#FFE082": "Yellow", "#FFAB91": "Coral", "#A5D6A7": "Green",
+                                "#90CAF9": "Blue", "#CE93D8": "Purple"]
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             ForEach(palette, id: \.self) { p in
-                Circle()
-                    .fill(Color(hex: p))
-                    .frame(width: 30, height: 30)
-                    .overlay(
-                        Circle()
-                            .stroke(Color.primary.opacity(p == hex ? 1 : 0), lineWidth: 2)
-                    )
-                    .onTapGesture { hex = p }
+                Button {
+                    hex = p
+                } label: {
+                    Circle()
+                        .fill(Color(hex: p))
+                        .frame(width: 32, height: 32)
+                        .padding(4)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(p == hex ? 0.9 : 0), lineWidth: 2)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.names[p] ?? "Colour")
+                .accessibilityAddTraits(p == hex ? .isSelected : [])
             }
         }
     }

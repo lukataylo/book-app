@@ -1,16 +1,15 @@
 import SwiftUI
 import SwiftData
 
-/// Full-screen transformation studio. Pushed from BookDetailView.
+/// The Remix studio. Pushed from BookDetailView.
 ///
-/// The user composes a transformation by enabling any combination of:
-///   • **Length** — compress to N pages or expand to N pages
-///   • **Style**  — rewrite in another author's voice
-///   • **Themes** — drop content matching specific themes
+/// The user composes a remix by switching on any combination of:
+///   • **Shorter / Longer** — a new target length
+///   • **Another voice**    — rewrite in a described style
+///   • **Leave out**        — drop content matching specific themes
 ///
-/// All three are independently toggle-able and run together in a single
-/// pipeline (the engine already supports combined directives in
-/// `PromptTemplates.transformChunk`).
+/// The options combine and run together in a single pipeline (the engine
+/// already supports combined directives in `PromptTemplates.transformChunk`).
 struct TransformationStudioView: View {
     let book: Book
     let sourceVariant: BookVariant
@@ -19,8 +18,17 @@ struct TransformationStudioView: View {
     @Environment(\.dismiss) private var dismiss
 
     // Length
-    @State private var changeLength: Bool = true
-    @State private var targetPages: Double = 20
+    @State private var changeLength: Bool
+    @State private var targetPages: Double
+
+    /// Opens on "Shorter" at about half the original, the most common ask.
+    init(book: Book, sourceVariant: BookVariant) {
+        self.book = book
+        self.sourceVariant = sourceVariant
+        let pages = book.totalPagesEstimate
+        _changeLength = State(initialValue: pages >= 2)
+        _targetPages = State(initialValue: Double(max(1, pages / 2)))
+    }
 
     // Style
     @State private var changeStyle: Bool = false
@@ -59,6 +67,9 @@ struct TransformationStudioView: View {
     @State private var showCloudConsent: Bool = false
 
     @FocusState private var styleFieldFocused: Bool
+    @State private var showDetails: Bool = false
+
+    private var tint: Color { CoverArt.tint(for: book.categoryTags) }
 
     private let engine = TransformationEngine()
     // Descriptive style presets rather than the names of living authors —
@@ -75,44 +86,30 @@ struct TransformationStudioView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                hero
-                lengthSection
-                styleSection
-                themesSection
-                modelSection
-                if sourceLoading {
-                    HStack(spacing: 8) {
-                        ProgressView().scaleEffect(0.8)
-                        Text("Calculating cost…")
-                            .font(.system(.footnote, weight: .medium))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                    .padding(.vertical, 4)
-                } else if let estimate {
-                    estimateCard(estimate)
-                }
+                intro
+                optionGrid
+                if changeLength { lengthCard }
+                if changeStyle { voiceCard }
+                if omitThemes { themesCard }
+                writtenBySection
                 if let progress {
                     progressCard(progress)
                 }
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.top, Theme.Spacing.m)
-            .padding(.bottom, 120)   // leaves room for the floating CTA
+            .padding(.top, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.l)
+            .animation(.snappy(duration: 0.25), value: changeLength)
+            .animation(.snappy(duration: 0.25), value: changeStyle)
+            .animation(.snappy(duration: 0.25), value: omitThemes)
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.Palette.appBackground.ignoresSafeArea())
         .navigationTitle("Remix")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar(.hidden, for: .tabBar)
-        .safeAreaInset(edge: .bottom) {
-            runCTA
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.s)
-                // Frosted toolbar — content scrolls under glass, the
-                // native iOS bar treatment.
-                .background(.ultraThinMaterial)
-        }
-        .alert("Couldn't transform", isPresented: Binding(
+        .modifier(BottomActionBar { runCTA })
+        .alert("Couldn't make this remix", isPresented: Binding(
             get: { errorText != nil },
             set: { if !$0 { errorText = nil } }
         )) {
@@ -127,7 +124,7 @@ struct TransformationStudioView: View {
                 beginRun()
             }
         } message: {
-            Text("To perform this cloud transformation, the source text of this book will be sent to Anthropic (api.anthropic.com), using your own Anthropic API key. Local, on-device transformations never leave your device. You'll only be asked once.")
+            Text("This remix runs in the cloud. The text of this book will be sent to Anthropic (api.anthropic.com) using your own Claude API key. Remixes made on your iPhone never leave it. You'll only be asked once.")
         }
         .task {
             // Detect Apple Intelligence availability before chunking so the
@@ -150,84 +147,180 @@ struct TransformationStudioView: View {
         .onChange(of: modelOverride)  { _, _ in recomputeEstimate() }
     }
 
-    // MARK: - Hero
+    // MARK: - Intro
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(book.title)
-                .font(.system(.title2, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .lineLimit(2)
-            Text("\(book.totalPagesEstimate) pages · ~\(formatTokens(estimateInputTokens())) tokens")
-                .font(.system(.caption))
-                .foregroundStyle(Theme.Palette.textSecondary)
+    private var intro: some View {
+        Text("Make a new version of \(Text(BookDetailView.shortTitle(book)).fontWeight(.semibold).foregroundStyle(Theme.Palette.textPrimary)). The original stays as it is.")
+            .font(.system(.body))
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Options
+
+    private var originalPages: Int { book.totalPagesEstimate }
+    private var isShorter: Bool { changeLength && Int(targetPages) < originalPages }
+    private var isLonger: Bool { changeLength && Int(targetPages) > originalPages }
+
+    /// Pages the slider can reach in each direction. Shorter stops a page
+    /// under the original, Longer starts a page over it, so the slider can
+    /// never land on "same length".
+    private var shorterRange: ClosedRange<Double>? {
+        guard originalPages >= 2 else { return nil }
+        let low = max(1, originalPages / 5)
+        let high = originalPages - 1
+        return low < high ? Double(low)...Double(high) : nil
+    }
+
+    private var longerRange: ClosedRange<Double>? {
+        guard originalPages >= 1 else { return nil }
+        return Double(originalPages + 1)...Double(max(originalPages + 2, originalPages * 4))
+    }
+
+    private var optionGrid: some View {
+        Grid(horizontalSpacing: Theme.Spacing.s, verticalSpacing: Theme.Spacing.s) {
+            GridRow {
+                optionTile("Shorter", "The core in less time", on: isShorter, enabled: shorterRange != nil) {
+                    if isShorter {
+                        changeLength = false
+                    } else if let range = shorterRange {
+                        targetPages = min(max(Double(originalPages / 2), range.lowerBound), range.upperBound)
+                        changeLength = true
+                    }
+                }
+                optionTile("Longer", "More examples and detail", on: isLonger, enabled: longerRange != nil) {
+                    if isLonger {
+                        changeLength = false
+                    } else if let range = longerRange {
+                        targetPages = min(max(Double(originalPages * 2), range.lowerBound), range.upperBound)
+                        changeLength = true
+                    }
+                }
+            }
+            GridRow {
+                optionTile("Another voice", "Rewrite it in a style you choose", on: changeStyle) {
+                    changeStyle.toggle()
+                }
+                optionTile("Leave out", "Skip themes you don't need", on: omitThemes) {
+                    omitThemes.toggle()
+                }
+            }
         }
+        .disabled(isRunning)
+    }
+
+    private func optionTile(_ title: String, _ note: String, on: Bool, enabled: Bool = true,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                        .font(.system(.headline, weight: .bold))
+                    Spacer(minLength: 4)
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.system(.body, weight: .medium))
+                        .opacity(on ? 1 : 0.28)
+                }
+                Text(note)
+                    .font(.system(.footnote))
+                    .opacity(on ? 0.75 : 0.6)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(on ? Theme.Palette.appBackground : Theme.Palette.textPrimary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(14)
+            .background(on ? Theme.Palette.accent : Theme.Palette.surface,
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title). \(note)")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
     // MARK: - Length
 
-    private var lengthSection: some View {
-        SectionCard(
-            title: "Length",
-            subtitle: changeLength ? lengthSummary() : "Keep the original length",
-            isOn: $changeLength
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("\(Int(targetPages)) pages")
-                        .font(.system(.title3, design: .serif, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Spacer()
-                    Text(directionLabel())
-                        .font(.system(.caption, weight: .medium))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                Slider(value: $targetPages,
-                       in: 10...max(20, Double(book.totalPagesEstimate) * 4),
-                       step: 5)
-                Text("Original is ~\(book.totalPagesEstimate) pages.")
-                    .font(.system(.caption2))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
+    /// Summaries are measured in minutes, imported books in pages.
+    private func lengthText(pages: Int) -> String {
+        if book.isSummaryEdition, book.readMinutesEstimate > 0, originalPages > 0 {
+            let minutes = Double(pages) / Double(originalPages) * Double(book.readMinutesEstimate)
+            return "\(max(1, Int(minutes.rounded()))) min"
         }
+        return pages == 1 ? "1 page" : "\(pages) pages"
     }
 
-    private func lengthSummary() -> String {
-        let dir = directionLabel().lowercased()
-        return "\(dir) to \(Int(targetPages)) pages"
+    /// "8-minute" / "30-page", for the button.
+    private func lengthAdjective(pages: Int) -> String {
+        let text = lengthText(pages: pages)
+        if text.hasSuffix(" min") { return text.replacingOccurrences(of: " min", with: "-minute") }
+        return text.replacingOccurrences(of: " pages", with: "-page").replacingOccurrences(of: " page", with: "-page")
+    }
+
+    private var lengthCard: some View {
+        let range = (isLonger ? longerRange : shorterRange) ?? 1...2
+        let span = range.upperBound - range.lowerBound
+        return card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Length").eyebrow()
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    Spacer()
+                    Text(lengthText(pages: Int(targetPages)))
+                        .font(.system(.title2, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                        .contentTransition(.numericText())
+                }
+                Slider(value: $targetPages, in: range, step: span > 80 ? 5 : 1)
+                    .tint(tint)
+                    .accessibilityLabel("Length")
+                    .accessibilityValue(lengthText(pages: Int(targetPages)))
+                HStack {
+                    Text(lengthText(pages: Int(range.lowerBound)))
+                    Spacer()
+                    Text(isLonger
+                         ? lengthText(pages: Int(range.upperBound))
+                         : "Original is \(lengthText(pages: originalPages))")
+                }
+                .font(.system(.caption, weight: .medium))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                if isLonger {
+                    Text("Original is \(lengthText(pages: originalPages)). A longer version adds explanation and examples, written by the model.")
+                        .font(.system(.caption))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .disabled(isRunning)
     }
 
     private func directionLabel() -> String {
-        if Int(targetPages) < book.totalPagesEstimate { return "Compress" }
-        if Int(targetPages) > book.totalPagesEstimate { return "Expand" }
+        if Int(targetPages) < book.totalPagesEstimate { return "Shorter" }
+        if Int(targetPages) > book.totalPagesEstimate { return "Longer" }
         return "Same length"
     }
 
-    // MARK: - Style
+    // MARK: - Voice
 
-    private var styleSection: some View {
-        SectionCard(
-            title: "Style",
-            subtitle: changeStyle && !styleReference.isEmpty
-                ? "Sound like \(styleReference)"
-                : "Keep the author's voice",
-            isOn: $changeStyle
-        ) {
+    private var voiceCard: some View {
+        card {
             VStack(alignment: .leading, spacing: 12) {
-                TextField("e.g. Spare and literary", text: $styleReference)
+                Text("Voice").eyebrow()
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                TextField("Describe a voice", text: $styleReference)
                     .focused($styleFieldFocused)
-                    .textFieldStyle(.plain)
+                    .submitLabel(.done)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
-                    .background(Theme.Palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Theme.Palette.divider, lineWidth: 0.5)
-                    )
+                    .background(Theme.Palette.appBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         // Roll the dice: a random voice from the pool,
                         // re-rolling past the current pick so the tap
                         // always visibly changes something.
@@ -236,74 +329,69 @@ struct TransformationStudioView: View {
                                 .filter { $0 != styleReference }
                                 .randomElement() ?? suggestedAuthors[0]
                         } label: {
-                            Label("Surprise me", systemImage: "dice")
-                                .font(.system(.caption, weight: .medium))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(Theme.Palette.textPrimary.opacity(0.06)))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Theme.Palette.divider, lineWidth: 0.5)
-                                )
-                                .foregroundStyle(Theme.Palette.textPrimary)
+                            chipLabel(on: false) {
+                                Label("Surprise me", systemImage: "dice")
+                            }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Pick a random style")
+                        .accessibilityLabel("Pick a random voice")
                         ForEach(suggestedAuthors, id: \.self) { name in
                             Button {
                                 styleReference = name
                             } label: {
-                                Text(name)
-                                    .font(.system(.caption, weight: .medium))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        Capsule()
-                                            .fill(styleReference == name
-                                                  ? Theme.Palette.textPrimary.opacity(0.08)
-                                                  : .clear)
-                                    )
-                                    .overlay(
-                                        Capsule()
-                                            .stroke(Theme.Palette.divider, lineWidth: 0.5)
-                                    )
-                                    .foregroundStyle(Theme.Palette.textPrimary)
+                                chipLabel(on: styleReference == name) { Text(name) }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(styleReference == name ? .isSelected : [])
                         }
                     }
-                    .padding(.vertical, 1)
+                    .padding(.horizontal, Theme.Spacing.m)
                 }
+                .padding(.horizontal, -Theme.Spacing.m)
 
-                Text("The rewrite preserves every key idea while matching the chosen voice.")
-                    .font(.system(.caption2))
+                Text("Every key idea stays. Only the way it is told changes.")
+                    .font(.system(.caption))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
+        .disabled(isRunning)
+    }
+
+    private func chipLabel<L: View>(on: Bool, @ViewBuilder _ label: () -> L) -> some View {
+        label()
+            .font(.system(.subheadline, weight: .medium))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .foregroundStyle(on ? Theme.Palette.appBackground : Theme.Palette.textPrimary)
+            .background(on ? Theme.Palette.accent : Theme.Palette.appBackground, in: Capsule())
+            .contentShape(Capsule())
     }
 
     // MARK: - Themes
 
     @ViewBuilder
-    private var themesSection: some View {
+    private var themesCard: some View {
         // Themes the user typed in themselves — they live only in
         // `omittedThemes` until added to the book. We surface them as
         // chips alongside auto-detected themes so the UX is consistent.
         let detected = book.detectedThemes
         let custom = omittedThemes.filter { !detected.contains($0) }
 
-        SectionCard(
-            title: "Omit themes",
-            subtitle: omitThemes && !omittedThemes.isEmpty
-                ? omittedThemes.joined(separator: ", ")
-                : (detected.isEmpty && custom.isEmpty
-                   ? "Type any theme you want skipped"
-                   : "Keep all themes"),
-            isOn: $omitThemes
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Leave out").eyebrow()
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    Spacer()
+                    if !omittedThemes.isEmpty {
+                        Text("\(omittedThemes.count) chosen")
+                            .font(.system(.caption, weight: .medium))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
                 if !detected.isEmpty || !custom.isEmpty {
-                    FlowLayout(spacing: 6) {
+                    ChipFlowLayout(spacing: 8) {
                         ForEach(detected, id: \.self) { theme in
                             themeChip(theme, isCustom: false)
                         }
@@ -313,8 +401,14 @@ struct TransformationStudioView: View {
                     }
                 }
                 customThemeField
+                Text(detected.isEmpty
+                     ? "Type a theme and the remix will skip it."
+                     : "Tap the themes to skip, or add your own.")
+                    .font(.system(.caption))
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
+        .disabled(isRunning)
     }
 
     @ViewBuilder
@@ -324,39 +418,31 @@ struct TransformationStudioView: View {
             if on { omittedThemes.removeAll { $0 == theme } }
             else  { omittedThemes.append(theme) }
         } label: {
-            HStack(spacing: 4) {
-                if on { Image(systemName: "xmark").font(.system(.caption2, weight: .bold)) }
-                Text(theme).font(.system(.caption, weight: .medium))
-                if isCustom {
-                    // Pencil hint distinguishes user-typed chips from
-                    // auto-detected ones — clarifies that deleting one
-                    // from `omittedThemes` makes it disappear entirely.
-                    Image(systemName: "pencil")
-                        .font(.system(.caption2, weight: .semibold))
-                        .opacity(0.6)
+            chipLabel(on: on) {
+                HStack(spacing: 5) {
+                    if on { Image(systemName: "xmark").font(.system(.caption2, weight: .bold)) }
+                    Text(theme).strikethrough(on)
+                    if isCustom {
+                        // Pencil hint distinguishes user-typed chips from
+                        // auto-detected ones — clarifies that deleting one
+                        // from `omittedThemes` makes it disappear entirely.
+                        Image(systemName: "pencil")
+                            .font(.system(.caption2, weight: .semibold))
+                            .opacity(0.6)
+                    }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .foregroundStyle(on ? Theme.Palette.appBackground : Theme.Palette.textPrimary)
-            .background(
-                Capsule().fill(on ? Theme.Palette.accent : Color.clear)
-            )
-            .overlay(
-                Capsule().stroke(
-                    on ? Theme.Palette.accent : Theme.Palette.divider,
-                    lineWidth: 0.5
-                )
-            )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(theme)
+        .accessibilityValue(on ? "Left out" : "Kept")
     }
 
     @ViewBuilder
     private var customThemeField: some View {
         HStack(spacing: 8) {
             Image(systemName: "plus")
-                .font(.system(.caption, weight: .semibold))
+                .font(.system(.footnote, weight: .semibold))
                 .foregroundStyle(Theme.Palette.textSecondary)
             TextField("Add a theme", text: $customThemeDraft)
                 .textInputAutocapitalization(.never)
@@ -364,19 +450,16 @@ struct TransformationStudioView: View {
                 .focused($customThemeFieldFocused)
                 .submitLabel(.done)
                 .onSubmit(addCustomTheme)
-                .font(.system(.footnote))
             if !customThemeDraft.isEmpty {
                 Button("Add", action: addCustomTheme)
-                    .font(.system(.caption, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Palette.textPrimary)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .overlay(
-            Capsule().stroke(Theme.Palette.divider, lineWidth: 0.5)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Theme.Palette.appBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func addCustomTheme() {
@@ -397,64 +480,108 @@ struct TransformationStudioView: View {
         customThemeFieldFocused = true
     }
 
-    // MARK: - Model
+    // MARK: - Written by (model, time, cost)
 
-    private var modelSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Model")
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-            HStack {
-                Text("Use")
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Spacer()
-                Picker("", selection: $modelOverride) {
-                    Text("Auto").tag(Optional<LLMModel>.none)
-                    Text("Sonnet 4.6").tag(Optional(LLMModel.claudeSonnet4_6))
-                    Text("Opus 4.7").tag(Optional(LLMModel.claudeOpus4_7))
-                    Text("Haiku 4.5").tag(Optional(LLMModel.claudeHaiku4_5))
-                    Text("On-device").tag(Optional(LLMModel.appleFoundation))
+    private func modelName(_ model: LLMModel) -> String {
+        model == .appleFoundation ? "Apple Intelligence" : model.displayName
+    }
+
+    private var writtenBySection: some View {
+        let isLocal = estimate.map { $0.model.providerID != .anthropic } ?? localAvailable
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Written by").eyebrow()
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .padding(.leading, 4)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Model")
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Spacer()
+                    Picker("Model", selection: $modelOverride) {
+                        Text("Automatic").tag(Optional<LLMModel>.none)
+                        Text("On this iPhone").tag(Optional(LLMModel.appleFoundation))
+                        Text("Claude Haiku 4.5").tag(Optional(LLMModel.claudeHaiku4_5))
+                        Text("Claude Sonnet 4.6").tag(Optional(LLMModel.claudeSonnet4_6))
+                        Text("Claude Opus 4.7").tag(Optional(LLMModel.claudeOpus4_7))
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Theme.Palette.textSecondary)
+                    .padding(.trailing, -10)
                 }
-                .pickerStyle(.menu)
-                .tint(Theme.Palette.textPrimary)
+                .padding(.vertical, 5)
+                .disabled(isRunning)
+
+                if sourceLoading {
+                    Divider()
+                    HStack(spacing: 8) {
+                        Text("Working out time and cost…")
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        Spacer()
+                        ProgressView()
+                    }
+                    .padding(.vertical, 12)
+                } else if let e = estimate {
+                    estimateRows(e)
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .font(.system(.body))
+            .padding(.horizontal, Theme.Spacing.m)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            Label {
+                Text(isLocal
+                     ? "Made on this iPhone with Apple Intelligence. Nothing leaves your device."
+                     : "Made in the cloud: the book's text goes to Anthropic with your own Claude API key. You're asked before the first one.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: isLocal ? "iphone" : "cloud")
+            }
+            .font(.system(.caption))
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .padding(.horizontal, 4)
         }
     }
 
-    // MARK: - Estimate / progress
-
-    private func estimateCard(_ e: CostEstimate) -> some View {
+    @ViewBuilder
+    private func estimateRows(_ e: CostEstimate) -> some View {
         let isLocal = e.model.providerID == .foundationModels || e.model.providerID == .mlx
         let estimatedSecs = isLocal ? Double(e.chunkCount) * 8.0 : Double(e.chunkCount) * 1.5
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Estimate")
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-            VStack(spacing: 0) {
-                row("Chunks", "\(e.chunkCount)")
-                Divider().background(Theme.Palette.divider)
-                row("Input tokens", formatTokens(e.inputTokens))
-                Divider().background(Theme.Palette.divider)
-                row("Output tokens (est.)", formatTokens(e.estOutputTokens))
-                Divider().background(Theme.Palette.divider)
-                row("Model", e.model.displayName)
-                Divider().background(Theme.Palette.divider)
-                row("Time (est.)", formatDuration(estimatedSecs))
-                Divider().background(Theme.Palette.divider)
-                if isLocal {
-                    row("Cost", "Free · on-device", emphasize: true)
-                } else {
-                    row("Cost (est.)", String(format: "$%.3f", e.usd), emphasize: true)
-                }
+        if modelOverride == nil {
+            Divider()
+            row("Uses", modelName(e.model))
+        }
+        Divider()
+        row("Time", "About \(formatDuration(estimatedSecs))")
+        Divider()
+        if isLocal {
+            row("Cost", "Free", emphasize: true)
+        } else {
+            row("Cost", "About " + String(format: "$%.2f", max(0.01, e.usd)), emphasize: true)
+        }
+        Divider()
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { showDetails.toggle() }
+        } label: {
+            HStack {
+                Text("Details").foregroundStyle(Theme.Palette.textSecondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
+                    .rotationEffect(.degrees(showDetails ? 90 : 0))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showDetails ? "Expanded" : "Collapsed")
+        if showDetails {
+            Divider()
+            row("Sections", "\(e.chunkCount)")
+            Divider()
+            row("Tokens in", formatTokens(e.inputTokens))
+            Divider()
+            row("Tokens out", "About \(formatTokens(e.estOutputTokens))")
         }
     }
 
@@ -464,66 +591,65 @@ struct TransformationStudioView: View {
         if mins < 60 { return "\(mins) min" }
         let h = mins / 60
         let m = mins % 60
-        return m == 0 ? "\(h) h" : "\(h)h \(m)m"
+        return m == 0 ? "\(h) hr" : "\(h)h \(m)m"
     }
 
     private func progressCard(_ p: TransformationProgress) -> some View {
         let modelIsLocal = (estimate?.model.providerID ?? .anthropic) != .anthropic
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Running…")
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Theme.Palette.textPrimary)
-            ProgressView(value: Double(p.chunkIndex), total: Double(max(1, p.chunkCount)))
-                .tint(Theme.Palette.accent)
-            HStack {
-                Text("chunk \(p.chunkIndex)/\(p.chunkCount)")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Spacer()
-                if p.estimatedSecondsRemaining > 0 {
-                    Text("~\(formatDuration(p.estimatedSecondsRemaining)) left")
-                        .font(.system(.caption, weight: .medium))
+        return card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Remixing").eyebrow()
                         .foregroundStyle(Theme.Palette.textSecondary)
+                    Spacer()
+                    if p.estimatedSecondsRemaining > 0 {
+                        Text("About \(formatDuration(p.estimatedSecondsRemaining)) left")
+                            .font(.system(.caption, weight: .medium))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
                 }
-            }
-            HStack {
-                if modelIsLocal {
-                    Text("Free · on-device")
-                        .font(.system(.caption, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                } else {
-                    Text(String(format: "$%.3f spent", p.costUSD))
-                        .font(.system(.caption, design: .monospaced, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
+                ProgressView(value: Double(p.chunkIndex), total: Double(max(1, p.chunkCount)))
+                    .tint(tint)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Section \(p.chunkIndex) of \(p.chunkCount)")
+                            .font(.system(.subheadline, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                        Text(modelIsLocal ? "Free · on this iPhone" : String(format: "$%.3f spent so far", p.costUSD))
+                            .font(.system(.caption))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    Spacer()
+                    Button("Cancel", role: .destructive) { cancelRun() }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                 }
-                Spacer()
-                Button(role: .destructive) {
-                    cancelRun()
-                } label: {
-                    Text("Cancel")
-                        .font(.system(.caption, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.red)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Theme.Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func row(_ label: String, _ value: String, emphasize: Bool = false) -> some View {
         HStack {
-            Text(label).foregroundStyle(Theme.Palette.textSecondary)
+            Text(label).foregroundStyle(Theme.Palette.textPrimary)
             Spacer()
             Text(value)
                 .monospacedDigit()
                 .fontWeight(emphasize ? .semibold : .regular)
-                .foregroundStyle(Theme.Palette.textPrimary)
+                .foregroundStyle(emphasize ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
+                .multilineTextAlignment(.trailing)
         }
-        .font(.system(.subheadline))
-        .padding(.vertical, 11)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.m)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
     }
 
     // MARK: - Run CTA
@@ -532,33 +658,50 @@ struct TransformationStudioView: View {
         Button {
             startRun()
         } label: {
-            HStack {
+            HStack(spacing: 10) {
                 if isRunning {
                     ProgressView().tint(Theme.Palette.appBackground)
+                    Text("Remixing…")
                 } else {
-                    Text(canRun ? generateLabel() : "Enable at least one option")
-                        .font(.system(.callout, weight: .semibold))
+                    Text(canRun ? generateLabel() : blockedLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
+            .font(.system(.headline, weight: .bold))
+            .padding(.horizontal, Theme.Spacing.m)
+            .frame(maxWidth: .infinity, minHeight: 56)
             // Inverted ink — visible in dark mode, with a clearly-dimmed
             // disabled state in both schemes.
-            .background(Theme.Palette.accent.opacity(canRun ? 1 : 0.35))
+            .background(Theme.Palette.accent.opacity(canRun || isRunning ? 1 : 0.3),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .foregroundStyle(Theme.Palette.appBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!canRun || isRunning)
     }
 
+    /// Says what is still missing rather than just greying out.
+    private var blockedLabel: String {
+        if changeStyle, styleReference.trimmingCharacters(in: .whitespaces).isEmpty { return "Describe a voice to continue" }
+        if omitThemes, omittedThemes.isEmpty { return "Pick a theme to leave out" }
+        return "Choose what to change"
+    }
+
     private func generateLabel() -> String {
+        let hasStyle = changeStyle && !styleReference.trimmingCharacters(in: .whitespaces).isEmpty
+        let hasThemes = omitThemes && !omittedThemes.isEmpty
+        let hasLength = changeLength && Int(targetPages) != book.totalPagesEstimate
+        if hasLength, !hasStyle, !hasThemes {
+            return "Make the \(lengthAdjective(pages: Int(targetPages))) version"
+        }
         var parts: [String] = []
-        if changeLength { parts.append(directionLabel().lowercased()) }
-        if changeStyle, !styleReference.isEmpty { parts.append("restyle") }
-        if omitThemes, !omittedThemes.isEmpty { parts.append("omit themes") }
-        if parts.isEmpty { return "Generate variant" }
-        return "Generate · \(parts.joined(separator: " + "))"
+        if hasLength { parts.append(directionLabel().lowercased()) }
+        if hasStyle { parts.append("new voice") }
+        if hasThemes { parts.append(omittedThemes.count == 1 ? "1 theme out" : "\(omittedThemes.count) themes out") }
+        if parts.isEmpty { return "Make remix" }
+        return "Make remix · \(parts.joined(separator: ", "))"
     }
 
     private var canRun: Bool {
@@ -734,46 +877,37 @@ struct TransformationStudioView: View {
     }
 }
 
-// MARK: - SectionCard
+// MARK: - Bottom action bar
 
-private struct SectionCard<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @Binding var isOn: Bool
-    @ViewBuilder var content: () -> Content
+/// Pins the main button to the bottom. On iOS 26 it is a system bar, so
+/// content fades out under it the way it does under a toolbar; earlier
+/// systems get the classic frosted strip.
+private struct BottomActionBar<Bar: View>: ViewModifier {
+    @ViewBuilder var bar: () -> Bar
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(.title3, design: .serif, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text(subtitle)
-                        .font(.system(.caption))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .tint(Theme.Palette.accent)
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            content.safeAreaBar(edge: .bottom) {
+                bar()
+                    .padding(.horizontal, Theme.Spacing.l)
+                    .padding(.vertical, Theme.Spacing.xs)
             }
-            if isOn {
-                content()
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+        } else {
+            content.safeAreaInset(edge: .bottom) {
+                bar()
+                    .padding(.horizontal, Theme.Spacing.l)
+                    .padding(.vertical, Theme.Spacing.s)
+                    .background(.bar)
             }
         }
-        .padding(14)
-        .background(Theme.Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .animation(.easeInOut(duration: 0.18), value: isOn)
     }
 }
 
-// MARK: - FlowLayout (chip wrap)
+// MARK: - ChipFlowLayout (chip wrap)
 
-private struct FlowLayout: Layout {
+/// Lays chips out left to right and wraps onto new lines. Shared with the
+/// book page's chips.
+struct ChipFlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -781,18 +915,20 @@ private struct FlowLayout: Layout {
         var rowWidth: CGFloat = 0
         var rowHeight: CGFloat = 0
         var totalHeight: CGFloat = 0
+        var widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
             if rowWidth + size.width > maxWidth, rowWidth > 0 {
                 totalHeight += rowHeight + spacing
                 rowWidth = 0
                 rowHeight = 0
             }
             rowWidth += size.width + spacing
+            widest = max(widest, rowWidth - spacing)
             rowHeight = max(rowHeight, size.height)
         }
         totalHeight += rowHeight
-        return CGSize(width: maxWidth, height: totalHeight)
+        return CGSize(width: maxWidth.isFinite ? maxWidth : widest, height: totalHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -800,7 +936,7 @@ private struct FlowLayout: Layout {
         var y = bounds.minY
         var rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x + size.width > bounds.maxX, x > bounds.minX {
                 x = bounds.minX
                 y += rowHeight + spacing

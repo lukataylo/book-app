@@ -49,6 +49,8 @@ struct ReaderView: View {
     @State private var speedIsRunning: Bool = false
     @State private var speedTickerTask: Task<Void, Never>?
     @State private var speedSettings = SpeedReaderSettings()
+    /// Per-paragraph cache of the "bold word starts" attributed strings.
+    @State private var bionicCache = BionicParagraphCache()
     @StateObject private var stats = ReadingStats.shared
 
     /// Mode to switch to once the book has loaded (e.g. Listen from the
@@ -100,19 +102,27 @@ struct ReaderView: View {
             // we only customise the centre title so the parent screen's title
             // doesn't bleed in.
             ToolbarItem(placement: .principal) {
-                Text(book.title)
-                    .font(.system(.subheadline, design: .serif, weight: .semibold))
-                    .foregroundStyle(textColor.opacity(0.85))
-                    .lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(book.title)
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(textColor.opacity(0.9))
+                        .lineLimit(1)
+                    if let subtitle = chromeSubtitle {
+                        Text(subtitle)
+                            .font(.system(.caption2))
+                            .foregroundStyle(textColor.opacity(0.55))
+                            .lineLimit(1)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     viewModel?.sheet = .search
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(textColor.opacity(0.85))
                 }
+                .tint(textColor)
                 .accessibilityLabel("Search in book")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -120,22 +130,14 @@ struct ReaderView: View {
                     viewModel?.sheet = .markings
                 } label: {
                     Image(systemName: "bookmark")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(textColor.opacity(0.85))
                 }
+                .tint(textColor)
                 .accessibilityLabel("Highlights and bookmarks")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    viewModel?.sheet = .chapters
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(textColor.opacity(0.85))
-                }
-                .accessibilityLabel("Chapters")
-            }
         }
+        // The reader draws its own theme-coloured edge fade under the bar,
+        // so the system bar background stays out of the way.
+        .toolbarBackground(.hidden, for: .navigationBar)
         .statusBarHidden(!showsChrome)
         .preferredColorScheme(settings.theme == .dark || settings.theme == .black ? .dark : .light)
         .onAppear { stats.start() }
@@ -164,7 +166,7 @@ struct ReaderView: View {
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: settings.paragraphSpacing) {
+                    LazyVStack(alignment: .leading, spacing: paragraphGap) {
                         ForEach(viewModel.blocks.indices, id: \.self) { idx in
                             blockView(
                                 viewModel.blocks[idx].block,
@@ -174,15 +176,19 @@ struct ReaderView: View {
                                 .id(idx)
                         }
                         // Bottom spacer so content can scroll above the bar.
-                        Color.clear.frame(height: 90)
+                        Color.clear.frame(height: 120)
                     }
                     .padding(.horizontal, settings.margin.horizontalPadding)
-                    .padding(.top, Theme.Spacing.l)
+                    .padding(.top, Theme.Spacing.xxs)
                     .frame(maxWidth: 720, alignment: .leading)         // measure cap
                     .frame(maxWidth: .infinity, alignment: .center)    // centre on iPad
                     .scrollTargetLayout()
                 }
                 .modifier(PagingModifier(enabled: settings.paginatedScroll))
+                // Keeps `scrollTo(_, anchor: .top)` targets (chapter jumps,
+                // the paragraph being narrated) clear of the top edge fade.
+                .contentMargins(.top, ReaderEdgeFade.length * 0.6, for: .scrollContent)
+                .modifier(SystemEdgeEffectHidden())
                 // Single source of truth for content/viewport sizes —
                 // `onScrollGeometryChange` already fires whenever the
                 // layout settles, so the previous `ContentHeightKey` +
@@ -264,16 +270,28 @@ struct ReaderView: View {
                     }
             }
 
-            // Top progress hairline.
-            VStack(spacing: 0) {
-                ProgressBar(progress: scrollProgress, tint: textColor.opacity(0.6))
-                    .frame(height: 2)
-                    .opacity(showsChrome ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsChrome)
-                Spacer()
+            // Soft edges: the text dissolves into the page colour (with a
+            // light blur) at the top, and at the bottom whenever the
+            // control bar — which carries its own fade — is hidden.
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    ReaderEdgeFade(edge: .top, color: backgroundColor,
+                                   fadeLength: ReaderEdgeFade.length + 6,
+                                   reduceTransparency: reduceTransparency)
+                        .frame(height: geo.safeAreaInsets.top
+                               + (reduceTransparency ? 0 : ReaderEdgeFade.length))
+                    Spacer(minLength: 0)
+                    if !showsChrome {
+                        ReaderEdgeFade(edge: .bottom, color: backgroundColor,
+                                       fadeLength: ReaderEdgeFade.length + 6,
+                                       reduceTransparency: reduceTransparency)
+                            .frame(height: geo.safeAreaInsets.bottom
+                                   + (reduceTransparency ? 0 : ReaderEdgeFade.length))
+                    }
+                }
+                .ignoresSafeArea()
             }
             .allowsHitTesting(false)
-            .ignoresSafeArea(edges: .top)
 
             if showsChrome {
                 bottomBar(viewModel: viewModel)
@@ -296,7 +314,7 @@ struct ReaderView: View {
                             Capsule().fill(.ultraThinMaterial)
                         }
                     }
-                    .padding(.bottom, 110)
+                    .padding(.bottom, showsChrome ? 150 : 40)
                     .transition(reduceMotion
                         ? .opacity
                         : .opacity.combined(with: .move(edge: .bottom)))
@@ -315,7 +333,7 @@ struct ReaderView: View {
                     .presentationBackground(.regularMaterial)
             case .ttsSettings:
                 TTSSettingsSheet()
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
                     .presentationBackground(.regularMaterial)
             case .transformations:
                 TransformationStudioView(book: book, sourceVariant: viewModel.currentVariant)
@@ -358,10 +376,14 @@ struct ReaderView: View {
         switch block {
         case .heading(let text):
             Text(text)
-                .font(.system(size: 26, weight: .semibold, design: .serif))
+                .font(headingFont)
+                .tracking(-0.3)
                 .foregroundStyle(textColor)
-                .padding(.top, Theme.Spacing.l)
-                .padding(.bottom, Theme.Spacing.xs)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Theme.Spacing.m)
+                .padding(.bottom, Theme.Spacing.xxs)
+                .accessibilityAddTraits(.isHeader)
         case .image(let filename):
             inlineImage(filename: filename)
         case .paragraph(let text):
@@ -389,13 +411,17 @@ struct ReaderView: View {
         let isActiveListenPara = mode == .listen
             && paragraphIndex != nil
             && paragraphIndex == ttsEngine.currentSourceParagraph
-        let needsAttributed = needsDropCap || isActiveSpeedPara || isActiveListenPara
+        // Bold word starts is a Read-mode aid; Speed and Listen paint their
+        // own per-word emphasis and stay untouched.
+        let needsBionic = settings.bionicReading && mode == .read
+        let needsAttributed = needsDropCap || isActiveSpeedPara || isActiveListenPara || needsBionic
 
         Group {
             if needsAttributed {
                 Text(paragraphAttributed(
                     text,
                     dropCap: needsDropCap,
+                    bionic: needsBionic,
                     paragraphIndex: paragraphIndex,
                     isActiveListenPara: isActiveListenPara
                 ))
@@ -405,7 +431,7 @@ struct ReaderView: View {
                     .foregroundStyle(paragraphForeground)
             }
         }
-        .lineSpacing((settings.lineSpacing - 1) * settings.fontSize)
+        .lineSpacing(bodyLineSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
         .contextMenu {
@@ -446,6 +472,42 @@ struct ReaderView: View {
         return Typography.reader(settings.font, size: settings.fontSize)
     }
 
+    /// Chapter headings share the body's family where it has a bold face;
+    /// they scale with the body size so large-text readers get large
+    /// headings too.
+    private var headingFont: Font {
+        let size = settings.fontSize * 1.37
+        if settings.useSystemTextSize == true {
+            return .system(.title2, design: settings.font == .system ? .default : .serif, weight: .bold)
+        }
+        return .system(size: size, weight: .bold, design: settings.font == .system ? .default : .serif)
+    }
+
+    /// Extra leading between lines. The setting is a line-height multiple
+    /// (1.5 = one and a half lines); a font's natural line height is
+    /// already ~1.3× its size, so only the remainder is added.
+    private var bodyLineSpacing: CGFloat {
+        max(0, (settings.lineSpacing - 1.3) * settings.fontSize)
+    }
+
+    /// Space between blocks: the user's paragraph gap on top of half a
+    /// line, so paragraphs always read as separate even at gap 4.
+    private var paragraphGap: CGFloat {
+        settings.paragraphSpacing + settings.fontSize * 0.5
+    }
+
+    /// Second line of the top bar: the chapter being read.
+    private var chromeSubtitle: String? {
+        guard let vm = viewModel, !vm.isLoading else { return nil }
+        let chapters = vm.chapters
+        guard !chapters.isEmpty else { return nil }
+        let current = currentVisibleParagraphIndex(viewModel: vm)
+        let idx = chapters.lastIndex(where: { $0.paragraphIndex <= current })
+        guard let idx else { return book.author.isEmpty ? nil : book.author }
+        return String(localized: "Chapter \(idx + 1) of \(chapters.count)",
+                      comment: "Reader top bar: position among the book's chapters")
+    }
+
     /// Render an inline EPUB image extracted on import. Goes through
     /// `InlineFigureImage`, which decodes the JPEG on a background task
     /// (preparingForDisplay can hang the main thread for 50–200 ms on
@@ -458,7 +520,7 @@ struct ReaderView: View {
             .appendingPathComponent(filename)
         InlineFigureImage(url: url)
             .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
             .padding(.vertical, Theme.Spacing.s)
             .accessibilityLabel("Figure")
     }
@@ -467,8 +529,23 @@ struct ReaderView: View {
     /// cap, and the speed-mode word/paragraph highlight share one `Text`.
     private func paragraphAttributed(_ text: String,
                                      dropCap: Bool,
+                                     bionic: Bool = false,
                                      paragraphIndex: Int?,
                                      isActiveListenPara: Bool) -> AttributedString {
+        // Bold word starts: same characters, so every index-based range
+        // below (drop cap, highlights) still lines up with `text`. The
+        // result is cached per paragraph — the body re-renders on every
+        // scroll tick and the word walk is the only real cost here.
+        if bionic, let idx = paragraphIndex {
+            let signature = "\(settings.fontRaw)|\(settings.fontSize)|\(settings.useSystemTextSize == true)|\(settings.themeRaw)|\(dropCap)|\(viewModel?.currentVariant.id.uuidString ?? "")"
+            if let hit = bionicCache.value(for: idx, signature: signature, text: text) { return hit }
+            var built = BionicText.attributed(text, font: readerBodyFont, boldFont: readerBodyFont.bold())
+            built.foregroundColor = textColor
+            applyDropCap(to: &built, text: text, dropCap: dropCap)
+            bionicCache.store(built, for: idx, signature: signature, text: text)
+            return built
+        }
+
         var attr = AttributedString(text)
         attr.font = readerBodyFont
 
@@ -480,15 +557,7 @@ struct ReaderView: View {
             ? (isActiveSpeedPara ? textColor : textColor.opacity(0.40))
             : textColor
 
-        if dropCap, !text.isEmpty {
-            let firstStart = attr.startIndex
-            let firstEnd   = attr.index(firstStart, offsetByCharacters: 1)
-            attr[firstStart..<firstEnd].font = .system(
-                size: settings.fontSize * 2.4,
-                weight: .semibold,
-                design: .serif
-            )
-        }
+        applyDropCap(to: &attr, text: text, dropCap: dropCap)
 
         // Highlight the active word within the active paragraph.
         if isActiveSpeedPara {
@@ -499,6 +568,17 @@ struct ReaderView: View {
         }
 
         return attr
+    }
+
+    private func applyDropCap(to attr: inout AttributedString, text: String, dropCap: Bool) {
+        guard dropCap, !text.isEmpty else { return }
+        let firstStart = attr.startIndex
+        let firstEnd   = attr.index(firstStart, offsetByCharacters: 1)
+        attr[firstStart..<firstEnd].font = .system(
+            size: settings.fontSize * 2.4,
+            weight: .semibold,
+            design: .serif
+        )
     }
 
     /// Highlight the substring AVSpeechSynthesizer is currently speaking
@@ -677,103 +757,81 @@ struct ReaderView: View {
         ttsEngine.persistResumePoint(bookID: bookID, variantID: variantID)
     }
 
-    // MARK: - Bottom bar (iOS Books style)
+    // MARK: - Bottom bar
 
-    /// Bottom of the screen has two layers:
-    ///   1. A tall gradient fade (~140pt) from clear → page background, so any
-    ///      text underneath the controls stays legible without a hard divider.
-    ///   2. A minimal control row: time/page indicator | Read·Listen segment |
-    ///      brightness | Aa | AI, capped by a centred chevron-down to collapse.
+    /// The reader's controls, floating over the page: the text dissolves
+    /// into the page colour behind them (a solid strip under Reduce
+    /// Transparency), then
+    ///   1. the Read · Speed · Listen pill,
+    ///   2. the active mode's transport (Speed / Listen only),
+    ///   3. where you are, the page tools, and a chevron to tuck it all away,
+    ///   4. a hairline of progress through the book.
     @ViewBuilder
     private func bottomBar(viewModel: ReaderViewModel) -> some View {
         let isDark = settings.theme == .dark || settings.theme == .black
-        let bg = backgroundColor
+        let fade = ReaderEdgeFade.length + 38
 
-        VStack(spacing: 0) {
-            // Reduce Transparency: replace the soft fade with a solid
-            // strip so the boundary between scrolling text and the bar
-            // stays clearly readable when the system user can't parse
-            // gradient transparency.
-            Group {
-                if reduceTransparency {
-                    bg.frame(height: 60)
-                } else {
-                    LinearGradient(
-                        colors: [bg.opacity(0), bg.opacity(0.55), bg.opacity(0.92), bg],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 60)
+        VStack(spacing: 10) {
+            // Three-tab mode pill — always visible. Each tab switches the
+            // reader into Read / Speed / Listen and triggers the right
+            // side-effect (start/stop TTS, start the speed ticker, etc.).
+            ModeTabPill(mode: $mode, ink: textColor)
+                .onChange(of: mode) { _, newMode in
+                    applyModeChange(to: newMode, viewModel: viewModel)
+                }
+                .task {
+                    // The bar only exists once the book is loaded, so
+                    // this is the first safe moment to honour it.
+                    if mode == .read, initialMode != .read { mode = initialMode }
+                }
+
+            if mode != .read {
+                modeControls(viewModel: viewModel, isDark: isDark)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+                    .frame(minHeight: 44)
+            }
+
+            HStack(spacing: 0) {
+                progressRegion(isPlaying: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 6)
+                    .padding(.trailing, 10)
+                IconBarButton(systemImage: "textformat.size", ink: textColor,
+                              accessibilityLabel: "Reader settings") {
+                    viewModel.sheet = .readerSettings
+                }
+                IconBarButton(systemImage: "list.bullet", ink: textColor,
+                              accessibilityLabel: "Chapters") {
+                    viewModel.sheet = .chapters
+                }
+                IconBarButton(systemImage: "wand.and.stars", ink: textColor,
+                              accessibilityLabel: "AI transformations") {
+                    viewModel.sheet = .transformations
+                }
+                IconBarButton(systemImage: "chevron.down", ink: textColor.opacity(0.6),
+                              accessibilityLabel: "Hide controls") {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                        showsChrome = false
+                    }
                 }
             }
-            .allowsHitTesting(false)
 
-            VStack(spacing: 8) {
-                // Three-tab mode pill — always visible. Each tab switches the
-                // reader into Read / Speed / Listen and triggers the right
-                // side-effect (start/stop TTS, start the speed ticker, etc.).
-                ModeTabPill(mode: $mode, isDark: isDark)
-                    .padding(.horizontal, 18)
-                    .onChange(of: mode) { _, newMode in
-                        applyModeChange(to: newMode, viewModel: viewModel)
-                    }
-                    .task {
-                        // The bar only exists once the book is loaded, so
-                        // this is the first safe moment to honour it.
-                        if mode == .read, initialMode != .read { mode = initialMode }
-                    }
-
-                // Speed and Listen modes need their own full-width row of
-                // controls. Read mode doesn't — its progress indicator gets
-                // tucked inline with the secondary row below to save height.
-                if mode != .read {
-                    modeControls(viewModel: viewModel, isDark: isDark)
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: 44)
-                }
-
-                // Compact secondary row. In Read mode the leading slot is the
-                // progress indicator; in Speed / Listen it's a Spacer.
-                HStack(spacing: 14) {
-                    if mode == .read {
-                        progressRegion(isPlaying: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                    IconBarButton(
-                        systemImage: "textformat.size",
-                        isDark: isDark,
-                        accessibilityLabel: "Reader settings"
-                    ) {
-                        viewModel.sheet = .readerSettings
-                    }
-                    IconBarButton(
-                        systemImage: "wand.and.stars",
-                        isDark: isDark,
-                        accessibilityLabel: "AI transformations"
-                    ) {
-                        viewModel.sheet = .transformations
-                    }
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                            showsChrome = false
-                        }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(textColor.opacity(0.5))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hide controls")
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 2)
+            if settings.progressIndicator != .progressBar {
+                ProgressBar(progress: scrollProgress, tint: textColor.opacity(0.75))
+                    .frame(height: 3)
+                    .padding(.horizontal, 6)
+                    .accessibilityHidden(true)
             }
-            .padding(.bottom, 4)
-            .background(bg)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, reduceTransparency ? 12 : fade - 26)
+        .padding(.bottom, 8)
+        .background {
+            ReaderEdgeFade(edge: .bottom, color: backgroundColor,
+                           fadeLength: fade,
+                           reduceTransparency: reduceTransparency)
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -794,45 +852,42 @@ struct ReaderView: View {
     /// at the chosen WPM. No full-screen sheet takeover.
     @ViewBuilder
     private func speedControls(viewModel: ReaderViewModel, isDark: Bool) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(speedSettings.wpm)")
-                    .font(.system(.title2, design: .serif, weight: .semibold))
+                    .font(.system(.title2, weight: .bold))
                     .foregroundStyle(textColor)
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                 Text("words / min")
-                    .font(.system(.caption2, weight: .medium))
+                    .font(.system(.caption, weight: .medium))
                     .foregroundStyle(textColor.opacity(0.55))
 
                 Spacer(minLength: 6)
 
                 // Quick presets — tap-and-go.
                 ForEach([300, 500, 800], id: \.self) { wpm in
+                    let selected = speedSettings.wpm == wpm
                     Button {
                         speedSettings.wpm = wpm
                         persistSpeedSettings()
                     } label: {
                         Text("\(wpm)")
-                            .font(.system(.caption2, design: .monospaced, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule().fill(
-                                    speedSettings.wpm == wpm
-                                        ? textColor.opacity(0.10)
-                                        : .clear
-                                )
-                            )
-                            .overlay(
-                                Capsule().stroke(textColor.opacity(0.18), lineWidth: 0.5)
-                            )
-                            .foregroundStyle(textColor)
+                            .font(.system(.footnote, weight: .semibold))
+                            .monospacedDigit()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(textColor.opacity(selected ? 0.16 : 0.06)))
+                            .foregroundStyle(textColor.opacity(selected ? 1 : 0.7))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(wpm) words per minute")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
 
-            HStack(spacing: 16) {
+            HStack(spacing: 6) {
                 // Live WPM slider — snaps to 25.
                 Slider(
                     value: Binding(
@@ -846,17 +901,17 @@ struct ReaderView: View {
                     step: 25
                 )
                 .tint(textColor)
-
-                Spacer(minLength: 2)
+                .padding(.trailing, 10)
+                .accessibilityLabel("Words per minute")
 
                 Button {
                     rewindSpeedSentence()
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(isDark ? Color.white : Color.black)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(textColor)
                         .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Rewind sentence")
@@ -867,10 +922,11 @@ struct ReaderView: View {
                     else { startSpeedTicker(viewModel: viewModel) }
                 } label: {
                     Image(systemName: speedIsRunning ? "pause.fill" : "play.fill")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(isDark ? Color.black : Color.white)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(isDark ? Color.white : Color.black))
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(backgroundColor)
+                        .frame(width: 50, height: 50)
+                        .background(Circle().fill(textColor))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(speedIsRunning ? "Pause speed reading" : "Start speed reading")
@@ -880,10 +936,10 @@ struct ReaderView: View {
                     skipSpeedForward(viewModel: viewModel)
                 } label: {
                     Image(systemName: "forward.end.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(isDark ? Color.white : Color.black)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(textColor)
                         .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Skip to next paragraph")
@@ -894,31 +950,32 @@ struct ReaderView: View {
 
     @ViewBuilder
     private func listenControls(viewModel: ReaderViewModel, isDark: Bool) -> some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 16) {
-                Button {
-                    viewModel.sheet = .ttsSettings
-                } label: {
-                    Image(systemName: "person.wave.2")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(textColor.opacity(0.78))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Voice settings")
-                .accessibilityIdentifier("reader.listen.voiceSettings")
+        HStack(spacing: 0) {
+            Button {
+                viewModel.sheet = .ttsSettings
+            } label: {
+                Image(systemName: "person.wave.2")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(textColor)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(textColor.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Voice settings")
+            .accessibilityIdentifier("reader.listen.voiceSettings")
 
-                Spacer()
+            Spacer(minLength: 8)
 
+            HStack(spacing: 18) {
                 Button {
                     ttsEngine.skipBackward()
                 } label: {
-                    Image(systemName: "gobackward")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(isDark ? Color.white : Color.black)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(textColor)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Previous paragraph")
@@ -932,10 +989,11 @@ struct ReaderView: View {
                     )
                 } label: {
                     Image(systemName: ttsEngine.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(isDark ? Color.black : Color.white)
-                        .frame(width: 52, height: 52)
-                        .background(Circle().fill(isDark ? Color.white : Color.black))
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(backgroundColor)
+                        .frame(width: 60, height: 60)
+                        .background(Circle().fill(textColor))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ttsEngine.isPlaying ? "Pause narration" : "Resume narration")
@@ -944,37 +1002,35 @@ struct ReaderView: View {
                 Button {
                     ttsEngine.skipForward()
                 } label: {
-                    Image(systemName: "goforward")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(isDark ? Color.white : Color.black)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(textColor)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Next paragraph")
                 .accessibilityIdentifier("reader.listen.next")
-
-                Spacer()
-
-                Button {
-                    ttsEngine.cycleRate()
-                } label: {
-                    Text(rateLabel(for: ttsEngine.currentRate))
-                        .font(.system(.footnote, design: .monospaced, weight: .semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .padding(.horizontal, 8)
-                        .background(
-                            Capsule().stroke(textColor.opacity(0.2), lineWidth: 0.5)
-                        )
-                        .foregroundStyle(textColor)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Playback speed")
-                .accessibilityValue(rateLabel(for: ttsEngine.currentRate))
-                .accessibilityHint("Cycles through speed presets")
-                .accessibilityIdentifier("reader.listen.rate")
             }
+
+            Spacer(minLength: 8)
+
+            Button {
+                ttsEngine.cycleRate()
+            } label: {
+                Text(rateLabel(for: ttsEngine.currentRate))
+                    .font(.system(.subheadline, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(textColor)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(textColor.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Playback speed")
+            .accessibilityValue(rateLabel(for: ttsEngine.currentRate))
+            .accessibilityHint("Cycles through speed presets")
+            .accessibilityIdentifier("reader.listen.rate")
         }
     }
 
@@ -1162,13 +1218,17 @@ struct ReaderView: View {
             switch settings.progressIndicator {
             case .timeLeft:
                 Text(timeLeftText())
-                    .font(.system(.caption, design: .monospaced, weight: .medium))
-                    .foregroundStyle(textColor.opacity(0.55))
+                    .font(.system(.footnote, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textColor.opacity(0.6))
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .pageCount:
                 Text(pageCountText())
-                    .font(.system(.caption, design: .monospaced, weight: .medium))
-                    .foregroundStyle(textColor.opacity(0.55))
+                    .font(.system(.footnote, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textColor.opacity(0.6))
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .progressBar:
                 ScrubBar(
@@ -1237,23 +1297,9 @@ struct ReaderView: View {
 
     // MARK: - Theming helpers
 
-    private var backgroundColor: Color {
-        switch settings.theme {
-        case .light: return Color(hex: "FFFFFF")
-        case .sepia: return Color(hex: "F4ECD8")
-        case .dark:  return Color(hex: "111111")
-        case .black: return .black
-        }
-    }
+    private var backgroundColor: Color { settings.theme.pageColor }
 
-    private var textColor: Color {
-        switch settings.theme {
-        case .light: return Color(hex: "0A0A0A")
-        case .sepia: return Color(hex: "433422")
-        case .dark:  return Color(hex: "F0EBE3")
-        case .black: return Color(hex: "EDEDED")
-        }
-    }
+    private var textColor: Color { settings.theme.inkColor }
 
     @MainActor
     private func ensureReaderSettings() {
@@ -1295,18 +1341,20 @@ enum ReaderMode: String, CaseIterable, Hashable {
     static let listenScrollAnchor: UnitPoint = .top
 }
 
-/// Three-segment selectable pill — Apple Books-style "Read / Listen" extended
-/// with a Speed segment in the middle. Selected segment fills with the inverse
-/// of the page background; the others stay outlined.
+/// Three-segment selectable pill on glass — "Read / Speed / Listen". The
+/// selected segment gets a quiet ink wash, the way the system tab bar
+/// marks its selection, so the page stays the loudest thing on screen.
 private struct ModeTabPill: View {
     @Binding var mode: ReaderMode
-    let isDark: Bool
+    /// The reader theme's text colour.
+    let ink: Color
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(ReaderMode.allCases, id: \.self) { tab in
+                let selected = mode == tab
                 Button {
-                    if mode != tab {
+                    if !selected {
                         #if canImport(UIKit)
                         // Apple's tab-style selection feedback. Nothing
                         // fires when the user re-taps the active tab.
@@ -1317,56 +1365,215 @@ private struct ModeTabPill: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: tab.systemImage)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                         Text(tab.label)
-                            .font(.system(.footnote, weight: .semibold))
+                            .font(.system(.subheadline, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .foregroundStyle(
-                        mode == tab
-                            ? (isDark ? Color.black : Color.white)
-                            : (isDark ? Color.white.opacity(0.7) : Color.black.opacity(0.6))
-                    )
-                    .background(
-                        ZStack {
-                            if mode == tab {
-                                Capsule().fill(isDark ? Color.white : Color.black)
-                            }
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .foregroundStyle(ink.opacity(selected ? 1 : 0.55))
+                    .background {
+                        if selected {
+                            Capsule().fill(ink.opacity(0.11))
                         }
-                    )
+                    }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(tab.label) mode")
-                .accessibilityAddTraits(mode == tab ? [.isSelected, .isButton] : .isButton)
+                .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("reader.mode.\(tab.rawValue)")
             }
         }
-        .padding(3)
-        .background(
-            Capsule()
-                .stroke(isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.12), lineWidth: 0.5)
-        )
+        .padding(4)
+        .readerChromeGlass(in: Capsule(), ink: ink)
     }
 }
 
-/// Plain round-icon control — used for Aa and AI in the secondary row.
+/// Plain round-icon control — the page tools in the bottom row.
 private struct IconBarButton: View {
     let systemImage: String
-    let isDark: Bool
+    let ink: Color
     let accessibilityLabel: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isDark ? Color.white.opacity(0.85) : Color.black.opacity(0.78))
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(ink.opacity(0.85))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private extension View {
+    /// Floating reader chrome: Liquid Glass where the system has it, a
+    /// frosted material with a hairline rim before that. Both turn opaque
+    /// on their own under Reduce Transparency.
+    @ViewBuilder
+    func readerChromeGlass<S: Shape>(in shape: S, ink: Color) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self
+                .background {
+                    shape.fill(.regularMaterial)
+                        .shadow(color: .black.opacity(0.10), radius: 14, x: 0, y: 6)
+                }
+                .overlay(shape.stroke(ink.opacity(0.10), lineWidth: 0.5))
+        }
+    }
+}
+
+// MARK: - Edge fades
+
+/// The soft edge of the page: scrolling text blurs and dissolves into the
+/// reader theme's page colour instead of being cut off by a bar. `fadeLength`
+/// points at the inner side fade; everything beyond is solid page colour.
+/// Under Reduce Transparency it is a plain opaque strip with a hairline.
+struct ReaderEdgeFade: View {
+    enum Edge { case top, bottom }
+    /// Default length of the dissolve, in points.
+    static let length: CGFloat = 34
+
+    let edge: Edge
+    let color: Color
+    let fadeLength: CGFloat
+    let reduceTransparency: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let height = max(1, geo.size.height)
+            let fade = min(1, fadeLength / height)
+            let solid = 1 - fade
+            let outer: UnitPoint = edge == .top ? .top : .bottom
+            let inner: UnitPoint = edge == .top ? .bottom : .top
+            if reduceTransparency {
+                color.overlay(alignment: edge == .top ? .bottom : .top) {
+                    Rectangle().fill(.primary.opacity(0.12)).frame(height: 0.5)
+                }
+            } else {
+                ZStack {
+                    // Blur first (so glyphs smear before they vanish)…
+                    EdgeBlur(fadesToward: edge == .top ? .bottom : .top,
+                             fadeFraction: fade)
+                    // …then the page colour takes over.
+                    LinearGradient(stops: [
+                        .init(color: color, location: 0),
+                        .init(color: color.opacity(0.96), location: solid),
+                        .init(color: color.opacity(0.74), location: solid + fade * 0.35),
+                        .init(color: color.opacity(0.34), location: solid + fade * 0.70),
+                        .init(color: color.opacity(0), location: 1),
+                    ], startPoint: outer, endPoint: inner)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A light, untinted blur whose strength tapers to nothing toward one edge.
+/// SwiftUI materials carry a grey tint that shows as a band on sepia and
+/// dark pages, so this drives a `UIVisualEffectView` part-way into its blur
+/// (a paused property animator — public API) and masks it with a gradient.
+private struct EdgeBlur: UIViewRepresentable {
+    enum Direction { case top, bottom }
+    /// The side on which the blur has faded out completely.
+    let fadesToward: Direction
+    /// Share of the height, at the `fadesToward` side, over which it tapers.
+    let fadeFraction: CGFloat
+
+    func makeUIView(context: Context) -> PartialBlurView {
+        let view = PartialBlurView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: PartialBlurView, context: Context) {
+        view.configure(fadesTowardTop: fadesToward == .top, fadeFraction: fadeFraction)
+    }
+
+    final class PartialBlurView: UIVisualEffectView {
+        /// How far into the full system blur to go: enough to smear
+        /// glyphs, little enough that the material's tint stays invisible.
+        private static let intensity: CGFloat = 0.22
+
+        private var animator: UIViewPropertyAnimator?
+        private let gradientMask = GradientMaskView()
+
+        init() {
+            super.init(effect: nil)
+            mask = gradientMask
+            // A paused animator is reset when the app is backgrounded.
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(appWillEnterForeground),
+                name: UIApplication.willEnterForegroundNotification, object: nil)
+        }
+
+        @objc private func appWillEnterForeground() {
+            if window != nil { rebuild() }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        func configure(fadesTowardTop: Bool, fadeFraction: CGFloat) {
+            let layer = gradientMask.gradient
+            let f = max(0.01, min(1, fadeFraction))
+            layer.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            layer.startPoint = CGPoint(x: 0.5, y: fadesTowardTop ? 1 : 0)
+            layer.endPoint = CGPoint(x: 0.5, y: fadesTowardTop ? 0 : 1)
+            layer.locations = [0, NSNumber(value: Double(1 - f * 0.85)), 1]
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { rebuild() } else { tearDown() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            gradientMask.frame = bounds
+        }
+
+        private func tearDown() {
+            animator?.stopAnimation(true)
+            animator = nil
+        }
+
+        private func rebuild() {
+            tearDown()
+            effect = nil
+            let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
+                self?.effect = UIBlurEffect(style: .regular)
+            }
+            animator.pausesOnCompletion = true
+            animator.fractionComplete = Self.intensity
+            self.animator = animator
+        }
+    }
+
+    final class GradientMaskView: UIView {
+        override class var layerClass: AnyClass { CAGradientLayer.self }
+        var gradient: CAGradientLayer { layer as! CAGradientLayer }
+    }
+}
+
+/// The reader paints its own edge fade in the page colour, so the system's
+/// scroll-edge effect under the navigation bar is switched off where it
+/// exists (it would tint sepia and dark pages grey).
+private struct SystemEdgeEffectHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            content
+        }
     }
 }
 
@@ -1378,11 +1585,11 @@ private struct ProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(tint.opacity(0.10))
-                Rectangle()
+                Capsule()
+                    .fill(tint.opacity(0.14))
+                Capsule()
                     .fill(tint)
-                    .frame(width: geo.size.width * progress.clamped())
+                    .frame(width: max(geo.size.height, geo.size.width * progress.clamped()))
             }
         }
     }

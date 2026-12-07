@@ -49,21 +49,32 @@ struct SearchView: View {
                 .padding(.horizontal, Theme.Spacing.xs)
             ForEach(groups, id: \.0) { (category, list) in
                 Button { openCategory = category } label: {
-                    HStack {
-                        Text(category)
-                            .font(.system(.headline, weight: .bold))
-                        Spacer()
-                        Text("\(list.count)")
-                            .font(.system(.subheadline, weight: .semibold))
-                            .monospacedDigit()
+                    HStack(spacing: Theme.Spacing.m) {
+                        HStack(spacing: -14) {
+                            ForEach(Array(list.prefix(3).enumerated()), id: \.offset) { index, book in
+                                BookCardView(book: book, width: 34, showsTitle: false)
+                                    .zIndex(Double(3 - index))
+                            }
+                        }
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(category)
+                                .font(.system(.headline, weight: .bold))
+                            Text("\(list.count) \(list.count == 1 ? "book" : "books")")
+                                .font(.system(.footnote))
+                                .opacity(0.66)
+                        }
+                        Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.system(.caption, weight: .bold))
+                            .opacity(0.5)
                     }
                     .foregroundStyle(Theme.Palette.textPrimary)
-                    .padding(.horizontal, Theme.Spacing.l)
-                    .padding(.vertical, Theme.Spacing.m + 2)
-                    .tintedGlass(LibraryView.tint(for: category), cornerRadius: 22)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Spacing.s)
+                    .tintedGlass(LibraryView.tint(for: category), cornerRadius: 24, strength: 0.3)
                 }
+                .accessibilityElement(children: .combine)
                 .buttonStyle(.plain)
             }
         }
@@ -77,7 +88,7 @@ struct SearchView: View {
                 .padding(.top, Theme.Spacing.xxl)
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.m)],
+                columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.m, alignment: .top)],
                 alignment: .leading,
                 spacing: Theme.Spacing.l
             ) {

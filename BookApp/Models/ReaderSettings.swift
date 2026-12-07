@@ -66,6 +66,10 @@ final class ReaderSettings {
     /// don't have to also crank it here. Optional default keeps the
     /// SwiftData migration silent for users on a pre-toggle build.
     var useSystemTextSize: Bool? = false
+    /// "Bold word starts" (bionic reading): the opening letters of each
+    /// word are set bold in Read mode. Defaulted so existing stores
+    /// migrate without a schema bump.
+    var bionicReading: Bool = false
 
     init(id: UUID = UUID()) {
         self.id = id

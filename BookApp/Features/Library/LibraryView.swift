@@ -28,7 +28,9 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    ScreenHeader(eyebrow: Self.countLine(books: books, shelves: groups.count), title: "Summaries")
+                    ScreenHeader(eyebrow: Self.countLine(books: books, shelves: groups.count), title: "Summaries") {
+                        GlassCircleButton(systemImage: "plus", label: "Import a book") { presentingPicker = true }
+                    }
                     if books.isEmpty {
                         emptyState
                     } else {
@@ -53,14 +55,7 @@ struct LibraryView: View {
                 .padding(.bottom, Theme.Spacing.xxl)
             }
             .background(Theme.Palette.appBackground.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { presentingPicker = true } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Import a book")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $presentingPicker) {
                 DocumentPickerView { urls in
                     Task { await importPicked(urls) }
@@ -152,7 +147,7 @@ struct LibraryView: View {
     }
 
     static func tint(for category: String) -> Color {
-        category == importsShelf ? Color(hex: "64748B") : CoverArt.tint(for: [category])
+        category == importsShelf ? Color(hex: "64748B") : CoverArt.glassTint(for: [category])
     }
 
     static func countLine(books: [Book], shelves: Int) -> String {
@@ -177,45 +172,50 @@ struct LibraryView: View {
 
     // MARK: - Continue
 
+    private static let continueCoverWidth: CGFloat = 86
+
     private func continueCard(book: Book, percent: Double) -> some View {
-        let tint = CoverArt.tint(for: book.categoryTags)
+        let tint = CoverArt.glassTint(for: book.categoryTags)
         let minutesLeft = Int((Double(book.readMinutesEstimate) * (1 - percent)).rounded(.up))
         return Button { resumeBook = book } label: {
             ZStack(alignment: .bottomLeading) {
                 HStack(spacing: Theme.Spacing.m) {
-                    Color.clear.frame(width: 88)          // the cover stands here
-                    VStack(alignment: .leading, spacing: 4) {
+                    Color.clear.frame(width: Self.continueCoverWidth, height: 1)   // the cover stands here
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("Continue").eyebrow()
-                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .foregroundStyle(Theme.Palette.textPrimary.opacity(0.6))
                         Text(BookDetailView.shortTitle(book))
-                            .font(.system(.title3, weight: .bold))
+                            .font(.system(.title3, weight: .heavy))
+                            .tracking(-0.3)
                             .foregroundStyle(Theme.Palette.textPrimary)
                             .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                         Text(minutesLeft > 0
                              ? "\(Int(percent * 100))% · \(minutesLeft) min left"
                              : "\(Int(percent * 100))% read")
-                            .font(.system(.footnote))
-                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .font(.system(.footnote, weight: .medium))
+                            .foregroundStyle(Theme.Palette.textPrimary.opacity(0.66))
                         ProgressView(value: min(1, max(0, percent)))
                             .tint(Theme.Palette.textPrimary)
-                            .padding(.top, 2)
+                            .padding(.top, 4)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "play.fill")
                         .font(.system(.body, weight: .bold))
                         .foregroundStyle(Theme.Palette.appBackground)
                         .frame(width: 48, height: 48)
-                        .background(Theme.Palette.textPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Theme.Palette.textPrimary, in: Circle())
                 }
                 .padding(Theme.Spacing.m)
-                .frame(minHeight: 112)
-                .tintedGlass(tint, cornerRadius: 28)
+                .frame(minHeight: 108)
+                .fixedSize(horizontal: false, vertical: true)
+                .tintedGlass(tint, cornerRadius: 28, strength: 0.42)
 
-                BookCardView(book: book, width: 88, showsTitle: false)
+                BookCardView(book: book, width: Self.continueCoverWidth, showsTitle: false)
                     .padding(.leading, Theme.Spacing.m)
                     .padding(.bottom, Theme.Spacing.m)
                     .accessibilityHidden(true)
             }
-            .padding(.top, 40)                            // the cover rises above the glass
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

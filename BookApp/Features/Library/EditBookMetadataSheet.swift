@@ -26,7 +26,7 @@ struct EditBookMetadataSheet: View {
                     TextField("Self-improvement, Philosophy, …", text: $categoriesText)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.words)
-                    Text("Comma-separated. The first category becomes the home-screen shelf.")
+                    Text("Comma-separated. The first category decides the shelf.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -35,7 +35,7 @@ struct EditBookMetadataSheet: View {
                     TextField("habit formation, stoicism, …", text: $themesText)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.words)
-                    Text("Comma-separated. The Transformation Studio's omit-themes picker uses these.")
+                    Text("Comma-separated. A remix can leave any of these out.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

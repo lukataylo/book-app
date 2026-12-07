@@ -11,6 +11,12 @@ struct SettingsView: View {
     @State private var testingOnDevice: Bool = false
     @StateObject private var stats = ReadingStats.shared
 
+    @State private var reader: ReaderSettings?
+    @State private var speed: SpeedReaderSettings?
+    @State private var tts: TTSSettings?
+    @State private var showsReadingStyle = false
+    @State private var showsListenSettings = false
+
     @State private var confirmReset = false
     @State private var resetDone = false
 
@@ -20,149 +26,64 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Reading") {
-                    HStack {
-                        Text("Current streak")
-                        Spacer()
-                        // ^[…](inflect: true) is Apple's automatic-grammar
-                        // morphology — translators write "1 day" and the
-                        // system pluralises per locale rules.
-                        Text("^[\(stats.currentStreak) day](inflect: true)")
-                            .foregroundStyle(stats.currentStreak > 0 ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
-                            .monospacedDigit()
-                    }
-                    HStack {
-                        Text("This week")
-                        Spacer()
-                        Text(formatMinutes(stats.minutesThisWeek))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("All time")
-                        Spacer()
-                        Text(formatMinutes(stats.minutesAllTime))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                readingSection
+                listeningSection
+                speedSection
+                activitySection
+                cloudSection
+                onDeviceSection
 
-                Section("AI") {
-                    Text("Cloud features use your own Anthropic account, billed directly by Anthropic. Get a key at console.anthropic.com. Everything else works without one.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    SecureField("Anthropic API key", text: $apiKey)
-                        .textContentType(.password)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    HStack {
-                        Button("Save key") {
-                            KeychainStore.shared.write(.anthropicAPIKey, value: apiKey)
-                            apiKey = ""
-                            hasKey = true
-                        }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Spacer()
-                        if hasKey {
-                            Label("Stored in Keychain", systemImage: "checkmark.seal.fill")
-                                .foregroundStyle(.green)
-                                .font(.caption)
-                        }
-                    }
-                    if hasKey {
-                        Button("Remove key", role: .destructive) {
-                            KeychainStore.shared.delete(.anthropicAPIKey)
-                            hasKey = false
-                        }
-                    }
-                    Text("Your key stays on this device in the iOS Keychain. It is sent only to api.anthropic.com when you run a Cloud transformation.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Text("Spend this month")
-                        Spacer()
-                        Text(String(format: "$%.2f", monthlySpend))
-                            .monospacedDigit()
-                    }
-                }
-
-                Section("On-device model") {
-                    HStack {
-                        Text("Apple Intelligence")
-                        Spacer()
-                        Text(onDeviceStatus)
-                            .foregroundStyle(onDeviceStatus == "Available"
-                                             ? .green
-                                             : Theme.Palette.textSecondary)
-                            .font(.callout)
-                    }
-                    Button {
-                        Task { await runOnDeviceTest() }
-                    } label: {
-                        HStack {
-                            if testingOnDevice {
-                                ProgressView().scaleEffect(0.8)
-                                    .padding(.trailing, 6)
-                            } else {
-                                Image(systemName: "sparkles")
-                                    .padding(.trailing, 4)
-                            }
-                            Text(testingOnDevice ? "Testing…" : "Test on-device model")
-                        }
-                    }
-                    .disabled(testingOnDevice)
-                    if let result = onDeviceTestResult {
-                        Text(result)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                    Text("On-device handles short tasks. Whole-book compression and re-style need a Claude API key; the on-device context window is too small.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Privacy") {
-                    Text("Cloud transformations send the source book to Anthropic for that request only. Local transformations stay on-device. The first cloud run asks your permission before any text leaves your device.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Diagnostics") {
+                Section {
                     DiagnosticsRow()
+                } header: {
+                    Text("Diagnostics")
+                } footer: {
+                    Text("Crash and hang reports stay on this device until you share them. They arrive in a daily batch, so check back tomorrow if the app crashed today.")
                 }
 
-                Section("Data") {
+                Section {
                     Button("Reset all content", role: .destructive) {
                         confirmReset = true
                     }
+                } header: {
+                    Text("Data")
+                } footer: {
                     Text("Deletes every book, version, and highlight from this device. The starter library reloads next launch.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
 
                 Section("About") {
-                    NavigationLink {
+                    NavigationLink("Acknowledgements & licenses") {
                         AcknowledgementsView()
-                    } label: {
-                        Text("Acknowledgements & licenses")
                     }
                     if let url = Self.privacyPolicyURL {
-                        Link("Privacy Policy", destination: url)
+                        Link(destination: url) { linkRow("Privacy Policy") }
                     }
                     if let url = Self.supportURL {
-                        Link("Contact support", destination: url)
+                        Link(destination: url) { linkRow("Contact support") }
                     }
-                    HStack { Text("Version"); Spacer(); Text(appVersion).foregroundStyle(.secondary) }
+                    LabeledContent("Version", value: appVersion)
                 }
             }
             .navigationTitle("Settings")
             .onAppear {
                 recomputeSpend()
                 hasKey = KeychainStore.shared.read(.anthropicAPIKey) != nil
+                reader = SettingsStore.shared.reader(in: modelContext)
+                speed = SettingsStore.shared.speed(in: modelContext)
+                tts = SettingsStore.shared.tts(in: modelContext)
             }
             .task {
                 onDeviceStatus = await LocalProvider().availabilityReport()
+            }
+            .sheet(isPresented: $showsReadingStyle) {
+                if let reader {
+                    ReaderSettingsSheet(settings: reader)
+                        .presentationDetents([.medium, .large])
+                }
+            }
+            .sheet(isPresented: $showsListenSettings) {
+                TTSSettingsSheet()
+                    .presentationDetents([.medium, .large])
             }
             .alert("Reset all content?", isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) { resetAllContent() }
@@ -176,6 +97,189 @@ struct SettingsView: View {
                 Text("Relaunch the app to reload the starter library.")
             }
         }
+    }
+
+    // MARK: - Sections
+
+    @ViewBuilder
+    private var readingSection: some View {
+        if let reader {
+            Section {
+                Button {
+                    showsReadingStyle = true
+                } label: {
+                    disclosureRow("Reading style",
+                                  value: reader.useSystemTextSize == true
+                                      ? reader.font.pickerName
+                                      : "\(reader.font.pickerName) · \(Int(reader.fontSize))")
+                }
+                .accessibilityIdentifier("settings.readingStyle")
+                Toggle("Bold word starts", isOn: Binding(
+                    get: { reader.bionicReading },
+                    set: { reader.bionicReading = $0; save() }
+                ))
+                Toggle("Use system text size", isOn: Binding(
+                    get: { reader.useSystemTextSize ?? false },
+                    set: { reader.useSystemTextSize = $0; save() }
+                ))
+            } header: {
+                Text("Reading")
+            } footer: {
+                Text("Bold word starts anchors each word with a bold opening — a reading aid some people prefer.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var listeningSection: some View {
+        if let tts {
+            Section("Listening") {
+                Button {
+                    showsListenSettings = true
+                } label: {
+                    disclosureRow("Voice & playback",
+                                  value: tts.useNeuralVoice && NeuralVoiceService.shared.isUsable
+                                      ? String(localized: "Neural voice")
+                                      : String(localized: "System voice"))
+                }
+                .accessibilityIdentifier("settings.listen")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var speedSection: some View {
+        if let speed {
+            Section("Speed reading") {
+                Stepper(value: Binding(
+                    get: { speed.wpm },
+                    set: { speed.wpm = $0; save() }
+                ), in: 150...1200, step: 25) {
+                    LabeledContent("Words per minute") {
+                        Text("\(speed.wpm)").monospacedDigit()
+                    }
+                }
+                Toggle("Pause at punctuation", isOn: Binding(
+                    get: { speed.pauseAtPunctuation },
+                    set: { speed.pauseAtPunctuation = $0; save() }
+                ))
+            }
+        }
+    }
+
+    private var activitySection: some View {
+        Section("Activity") {
+            // ^[…](inflect: true) is Apple's automatic-grammar morphology —
+            // translators write "1 day" and the system pluralises per
+            // locale rules.
+            LabeledContent("Current streak") {
+                Text("^[\(stats.currentStreak) day](inflect: true)").monospacedDigit()
+            }
+            LabeledContent("This week") {
+                Text(formatMinutes(stats.minutesThisWeek)).monospacedDigit()
+            }
+            LabeledContent("All time") {
+                Text(formatMinutes(stats.minutesAllTime)).monospacedDigit()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var cloudSection: some View {
+        Section {
+            if hasKey {
+                LabeledContent("Anthropic API key") {
+                    Label("In Keychain", systemImage: "checkmark.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(.green)
+                }
+                Button("Remove key", role: .destructive) {
+                    KeychainStore.shared.delete(.anthropicAPIKey)
+                    hasKey = false
+                }
+            } else {
+                SecureField("Anthropic API key", text: $apiKey)
+                    .textContentType(.password)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.done)
+                Button("Save key") {
+                    KeychainStore.shared.write(.anthropicAPIKey, value: apiKey)
+                    apiKey = ""
+                    hasKey = true
+                }
+                .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            LabeledContent("Spend this month") {
+                Text(String(format: "$%.2f", monthlySpend)).monospacedDigit()
+            }
+        } header: {
+            Text("Cloud remixes")
+        } footer: {
+            Text("Uses your own Anthropic account, billed by Anthropic — get a key at console.anthropic.com. The key stays in this device's Keychain. A cloud remix sends that book's text to Anthropic for that request only, and asks first. Everything else works without a key.")
+        }
+    }
+
+    private var onDeviceSection: some View {
+        Section {
+            LabeledContent("Apple Intelligence") {
+                Text(onDeviceStatus)
+                    .foregroundStyle(onDeviceStatus == "Available" ? Color.green : Color.secondary)
+            }
+            Button {
+                Task { await runOnDeviceTest() }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(testingOnDevice ? "Testing…" : "Test on-device model")
+                    if testingOnDevice { ProgressView() }
+                }
+            }
+            .disabled(testingOnDevice)
+            if let result = onDeviceTestResult {
+                Text(result)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            Text("On-device model")
+        } footer: {
+            Text("On-device handles short tasks and never leaves this device. Whole-book compression and re-style need a Claude API key; the on-device context window is too small.")
+        }
+    }
+
+    // MARK: - Row helpers
+
+    /// A tappable row that opens something: label, current value, chevron —
+    /// the system's navigation-row look for a sheet-presenting button.
+    private func disclosureRow(_ title: LocalizedStringKey, value: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 12)
+            Text(value).foregroundStyle(.secondary).lineLimit(1)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// A row that leaves the app.
+    private func linkRow(_ title: LocalizedStringKey) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.primary)
+            Spacer()
+            Image(systemName: "arrow.up.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func save() {
+        try? modelContext.save()
     }
 
     private var appVersion: String {
@@ -244,9 +348,7 @@ private struct DiagnosticsRow: View {
     var body: some View {
         Group {
             if files.isEmpty {
-                Text("No diagnostics captured. MetricKit reports arrive in a daily batch, so check back tomorrow if the app crashed today.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                LabeledContent("Reports", value: String(localized: "None captured"))
             } else {
                 ForEach(files, id: \.self) { url in
                     Button {

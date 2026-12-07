@@ -22,7 +22,7 @@ struct BookCardView: View {
             ZStack(alignment: .bottom) {
                 cover
                     .frame(width: width, height: width * 1.5)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 if progress > 0.01 {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
@@ -40,13 +40,16 @@ struct BookCardView: View {
                 }
             }
             .frame(width: width, height: width * 1.5)
-            .shadow(color: Theme.Palette.bookShadow, radius: 8, x: 0, y: 4)
+            .shadow(color: Theme.Palette.bookShadow, radius: max(2, width * 0.07), x: 0, y: max(1, width * 0.035))
             if showsTitle {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title)
-                        .font(Typography.cardTitle)
+                    // The jacket already says "Big Ideas"; the caption
+                    // carries the book's own name.
+                    Text(BookDetailView.shortTitle(book))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(Theme.Palette.textPrimary)
                         .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Text(book.author)
                         .font(Typography.secondary)
                         .foregroundStyle(Theme.Palette.textSecondary)
@@ -68,6 +71,9 @@ struct BookCardView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }
+
+    /// Corners scale with the cover so thumbnails stay book-shaped.
+    private var cornerRadius: CGFloat { min(Theme.Radius.s, max(3, width * 0.075)) }
 
     private var accessibilityLabel: String {
         var parts = [book.title]

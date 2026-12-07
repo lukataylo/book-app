@@ -34,6 +34,28 @@ enum CoverArt {
         return Color(hex: "475569")
     }
 
+    /// Brighter members of the same colour families, for glass: a tint
+    /// is laid over the page at partial strength, so it has to start more
+    /// saturated than a print ink to still read as a colour.
+    static let glassPalette: [String: Color] = [
+        "Self-improvement": Color(hex: "FF5A2E"),
+        "Psychology":       Color(hex: "2F54FF"),
+        "Business":         Color(hex: "00A8C8"),
+        "Science":          Color(hex: "0DB07A"),
+        "History":          Color(hex: "D07A1C"),
+        "Philosophy":       Color(hex: "8250F0"),
+        "Politics":         Color(hex: "64748B"),
+        "Memoir":           Color(hex: "E0A106"),
+        "Essays":           Color(hex: "64748B")
+    ]
+
+    static func glassTint(for tags: [String]) -> Color {
+        for tag in tags {
+            if let c = glassPalette[tag] { return c }
+        }
+        return Color(hex: "64748B")
+    }
+
     /// Asset name of this book's designed vector cover (`Covers.xcassets`),
     /// or `nil` when none ships — callers then fall back to the generated
     /// Idea-Glyph cover. The SVGs are authored at a true 2:3 ratio, so they
